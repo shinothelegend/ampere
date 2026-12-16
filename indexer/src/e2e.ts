@@ -41,8 +41,9 @@ const sign = (spent: string, nonce: number) => {
   return { spent, nonce: String(nonce), epochMs, sig: Buffer.from(sig).toString("hex") };
 };
 
-await new Promise((r) => setTimeout(r, 4500)); // let the forward cache pick up the sale
-let res = await call("/provider/infer", { channelId, prompt: "How is this stream paid for?" });
+await call("/provider/infer", { channelId, prompt: "no signature" }, 402);
+ok("a run cannot start without a signature from the channel's key (402)");
+let res = await call("/provider/infer", { channelId, prompt: "How is this stream paid for?", state: sign("0", 1) });
 ok(`first chunk served: ${res.tokens} tokens, owes ${res.owed} stroops at ${res.pricePerMillion}/1M`);
 await call("/provider/infer", { session: res.session, state: sign(String(BigInt(res.owed) - 1n), 1) }, 402);
 ok("underpaying by 1 stroop is refused (402)");
@@ -54,6 +55,12 @@ while (!res.done) {
   chunks++;
 }
 ok(`stream completed: ${res.total} tokens in ${chunks} chunks, final signed spend ${state.spent}`);
+
+await call("/provider/infer", { channelId, prompt: "again", state: sign("0", 1) }, 402);
+ok("a stale signature cannot start a second run (402)");
+const second = await call("/provider/infer", { channelId, prompt: "again", state });
+await call("/provider/infer", { session: second.session, state }, 402);
+ok("the signature that paid for the first run cannot pay for the second (402)");
 
 const c = await call("/provider/claim", { channelId, state });
 ok(`claimed on-chain ${c.claimTx}; receipt ${c.receiptTx} proves ${c.tokensDelivered} tokens`);
