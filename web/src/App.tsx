@@ -1,8 +1,10 @@
-import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { MotionConfig, motion, useReducedMotion } from "framer-motion";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { Button, ConfigCtx, ErrorNote, Skeleton } from "./components/ui";
+import { PageWipe, useWipe } from "./components/PageWipe";
+import { Button, ConfigCtx, ErrorNote, Skeleton, useConfig } from "./components/ui";
 import { WalletMenu } from "./components/WalletMenu";
+import { Weather } from "./components/Weather";
 import { api, type Config } from "./lib/api";
 import { WalletProvider } from "./lib/wallet";
 import { Landing } from "./pages/Landing";
@@ -21,47 +23,96 @@ const links = [
 
 function Mark() {
   return (
-    <Link to="/" className="flex min-h-11 items-center gap-2.5" aria-label="Ampere home">
-      <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden>
-        <path d="M4 28 14 4h4l10 24h-5.2l-2-5.2h-9.6L9.2 28zm9-10h6l-3-8z" fill="#ffb300" />
-        <circle cx="28" cy="5" r="3" fill="#c6ff4d" />
-      </svg>
-      <span className="font-display text-2xl font-extrabold uppercase tracking-wide">Ampere</span>
+    <Link to="/" className="flex min-h-11 items-center gap-1.5 rounded-full pr-2" aria-label="Ampere home">
+      <img src="/art/logo.webp" alt="" width={44} height={44} className="h-11 w-11" />
+      <span className="font-script text-[2rem] font-bold leading-none">Ampere</span>
     </Link>
+  );
+}
+
+function useWide() {
+  const query = "(min-width: 768px)";
+  const [wide, setWide] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const m = matchMedia(query);
+    const on = () => setWide(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
+function NavLinks({ className, glass }: { className: string; glass?: boolean }) {
+  return (
+    <nav aria-label="Main" data-glass={glass || undefined} className={className}>
+      {links.map(([to, label]) => (
+        <NavLink key={to} to={to} className={({ isActive }) => `relative flex min-h-11 items-center justify-center rounded-full text-xs font-semibold transition-colors md:px-5 md:text-sm ${isActive ? "text-white" : "text-ink-300 hover:text-white"}`}>
+          {({ isActive }) => (
+            <>
+              {isActive && <motion.span layoutId="nav-pill" aria-hidden className="btn-grape absolute inset-0 rounded-full" transition={{ type: "spring", stiffness: 380, damping: 32 }} />}
+              <span className="relative">{label}</span>
+            </>
+          )}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+function Footer() {
+  const cfg = useConfig();
+  return (
+    <footer className="border-t border-line">
+      <div className="mx-auto flex max-w-[1360px] flex-col gap-4 px-4 py-8 text-xs text-ink-500 md:flex-row md:items-center md:justify-between sm:px-6">
+        <span className="max-w-md">Ampere runs on Stellar testnet. The USDC here is a demo asset with no value.</span>
+        <nav aria-label="Contracts" className="flex flex-wrap items-center gap-x-5">
+          {Object.entries(cfg.contracts).map(([name, id]) => (
+            <a key={name} href={`${cfg.explorer}/contract/${id}`} target="_blank" rel="noreferrer"
+              className="inline-flex min-h-11 items-center font-semibold text-ink-300 underline decoration-line-strong underline-offset-4 hover:text-grape-300">
+              {name.charAt(0).toUpperCase() + name.slice(1)} contract
+            </a>
+          ))}
+        </nav>
+        <span>Built for Stellar Hacks: Full Orbit</span>
+      </div>
+    </footer>
   );
 }
 
 function Shell() {
   const loc = useLocation();
+  const still = !!useReducedMotion();
+  const { shown, phase } = useWipe(loc, still);
+  const wide = useWide();
   useEffect(() => {
     window.scrollTo(0, 0); // braces matter: newer Chrome returns a Promise here, which React would treat as a cleanup
-  }, [loc.pathname]);
+  }, [shown.pathname]);
   return (
-    <div className="flex min-h-dvh flex-col">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-amber-500 focus:px-4 focus:py-2 focus:text-carbon-950">Skip to content</a>
-      <header className="sticky top-0 z-40 border-b border-line bg-carbon-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center gap-x-8 px-4 py-2 sm:px-6">
-          <Mark />
-          <nav aria-label="Main" className="order-last -mx-1 flex w-full justify-between md:order-none md:w-auto md:justify-start md:gap-1">
-            {links.map(([to, label]) => (
-              <NavLink key={to} to={to} className={({ isActive }) => `relative flex min-h-11 items-center px-2 text-sm font-medium transition-colors sm:px-3 ${isActive ? "text-ink-100" : "text-ink-500 hover:text-ink-300"}`}>
-                {({ isActive }) => (
-                  <>
-                    {label}
-                    {isActive && <motion.span layoutId="nav-wire" className="absolute inset-x-2 bottom-1 h-px bg-amber-500 sm:inset-x-3" />}
-                  </>
-                )}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="ml-auto"><WalletMenu /></div>
-        </div>
+    <div className="grain flex min-h-dvh flex-col">
+      <Weather />
+      <PageWipe phase={phase} to={loc.pathname} />
+      <a href="#main" className="btn-grape sr-only rounded-full focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:px-4 focus:py-2">Skip to content</a>
+      <header className="pointer-events-none sticky top-0 z-40 px-3 pt-3 sm:px-6">
+        {wide ? (
+          <div data-glass className="glass-pill pointer-events-auto mx-auto flex max-w-[1120px] items-center gap-3 rounded-full py-1.5 pl-2 pr-2">
+            <Mark />
+            <NavLinks className="mx-auto flex gap-1" />
+            <WalletMenu />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <div data-glass className="glass-pill pointer-events-auto flex items-center justify-between rounded-full py-1 pl-1.5 pr-1.5">
+              <Mark />
+              <WalletMenu />
+            </div>
+            <NavLinks glass className="glass-pill pointer-events-auto grid grid-cols-4 rounded-full p-1" />
+          </div>
+        )}
       </header>
       <main id="main" className="flex-1">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
+        <div key={shown.pathname}>
             <Suspense fallback={<div className="mx-auto max-w-[1360px] space-y-4 px-4 py-10 sm:px-6"><Skeleton className="h-14 w-64" /><Skeleton className="h-72 w-full" /></div>}>
-              <Routes location={loc}>
+              <Routes location={shown}>
                 <Route path="/" element={<Landing />} />
                 <Route path="/terminal" element={<Terminal />} />
                 <Route path="/market" element={<Market />} />
@@ -70,15 +121,9 @@ function Shell() {
                 <Route path="*" element={<Landing />} />
               </Routes>
             </Suspense>
-          </motion.div>
-        </AnimatePresence>
-      </main>
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-[1360px] flex-col gap-2 px-4 py-6 text-xs text-ink-500 sm:flex-row sm:justify-between sm:px-6">
-          <span>Ampere runs on Stellar testnet. The USDC here is a demo asset with no value.</span>
-          <span>Built for Stellar Hacks: Full Orbit</span>
         </div>
-      </footer>
+      </main>
+      <Footer />
     </div>
   );
 }
@@ -95,14 +140,14 @@ export function App() {
   if (error) {
     return (
       <div className="mx-auto max-w-md px-6 py-24">
-        <h1 className="font-display text-4xl font-extrabold uppercase">Ampere is offline</h1>
+        <h1 className="font-display text-4xl font-extrabold">Ampere is offline</h1>
         <div className="my-5"><ErrorNote>{error}</ErrorNote></div>
         <Button onClick={load}>Try again</Button>
       </div>
     );
   }
   if (!cfg) {
-    return <div className="flex min-h-dvh items-center justify-center" role="status"><span className="num text-xs uppercase tracking-[0.2em] text-ink-500">Connecting to the grid</span></div>;
+    return <div className="flex min-h-dvh items-center justify-center" role="status"><span className="text-sm font-semibold text-ink-300">Connecting to the grid</span></div>;
   }
   return (
     <MotionConfig reducedMotion="user">
