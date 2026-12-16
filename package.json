@@ -5,6 +5,8 @@
     "setup": "npm --prefix indexer ci && npm --prefix web ci",
     "build": "npm --prefix web run build",
     "start": "npm --prefix indexer start",
-    "test": "npm --prefix indexer test && cd contracts && stellar contract build && cargo test --workspace"
+    "test": "npm --prefix indexer test && cd contracts && stellar contract build && cargo test --workspace",
+    "verify": "npm --prefix indexer run verify",
+    "verify:live": "npm --prefix indexer run verify -- --live"
   }
 }
