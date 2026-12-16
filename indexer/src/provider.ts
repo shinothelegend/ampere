@@ -1,0 +1,281 @@
+/**
+ * The model provider. Inference is served in chunks, and chunk N+1 is only
+ * released once the client has signed a channel state that pays for chunks
+ * 1..N. The server is stateless between chunks: what is owed travels in an
+ * HMAC'd session token.
+ */
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import {
+  BOND, CHANNEL, FORWARD, LOT, USDC, commitmentHash, dep, invoke, keyFor, ledgerNow,
+  read, sAddr, sBytes, sI128, sStr, sU64,
+} from "./chain.js";
+import { getForwards, invalidateForwards, readForward } from "./indexer.js";
+
+export const SPOT_PER_MILLION = (USDC * 5n) / 2n; // 2.5 USDC per 1M tokens for pay-as-you-go
+const CHUNK_TOKENS = 12;
+
+export class ApiError extends Error {
+  constructor(message: string, public status: 400 | 402 | 404 | 409 | 429 = 400) {
+    super(message);
+  }
+}
+
+export interface SignedState {
+  spent: string;
+  nonce: string;
+  epochMs: string;
+  sig: string; // hex, 64 bytes
+}
+
+export function costOf(tokens: bigint, pricePerMillion: bigint): bigint {
+  return (tokens * pricePerMillion + LOT - 1n) / LOT; // ceil: never under-bill by rounding
+}
+
+// ---- session tokens ----
+
+interface Session {
+  ch: string;
+  price: string;
+  base: string; // spent before this session
+  served: number; // tokens served so far
+  total: number; // tokens in this completion
+  prompt: string;
+  id: string;
+  exp: number;
+  /** Present for simulated bulk workloads: tokens per block instead of words of text. */
+  block?: number;
+}
+
+const hmacKey = () =>
+  process.env.SESSION_SECRET ?? createHmac("sha256", keyFor("provider").rawSecretKey()).update("ampere-session").digest("hex");
+
+export function sealSession(s: Session): string {
+  const body = Buffer.from(JSON.stringify(s)).toString("base64url");
+  return `${body}.${createHmac("sha256", hmacKey()).update(body).digest("base64url")}`;
+}
+
+export function openSession(token: string): Session {
+  const [body, mac] = token.split(".");
+  const want = createHmac("sha256", hmacKey()).update(body ?? "").digest();
+  const got = Buffer.from(mac ?? "", "base64url");
+  if (got.length !== want.length || !timingSafeEqual(got, want)) throw new ApiError("invalid session token");
+  const s = JSON.parse(Buffer.from(body, "base64url").toString()) as Session;
+  if (s.exp < Date.now()) throw new ApiError("session expired, start a new run");
+  return s;
+}
+
+// ---- channel checks ----
+
+interface RawChannel {
+  funder: string; recipient: string; token: string; commitment_key: Uint8Array;
+  deposit: bigint; paid: bigint; deadline: bigint; status: string[];
+}
+
+async function loadChannel(channelId: bigint) {
+  let ch: RawChannel;
+  try {
+    ch = await read<RawChannel>(CHANNEL, "get_channel", [sU64(channelId)]);
+  } catch {
+    throw new ApiError(`channel #${channelId} does not exist`, 404);
+  }
+  if (ch.recipient !== keyFor("provider").publicKey()) throw new ApiError("this channel does not pay this provider");
+  if (ch.token !== dep.usdc.contract) throw new ApiError("this channel is not funded in the settlement token");
+  return ch;
+}
+
+export function verifyState(channelId: bigint, commitmentKey: Uint8Array, st: SignedState): { spent: bigint; nonce: bigint; epochMs: bigint; sig: Buffer } {
+  if (!/^\d+$/.test(st.spent) || !/^\d+$/.test(st.nonce) || !/^\d+$/.test(st.epochMs) || !/^[0-9a-f]{128}$/i.test(st.sig)) {
+    throw new ApiError("malformed channel state");
+  }
+  const spent = BigInt(st.spent), nonce = BigInt(st.nonce), epochMs = BigInt(st.epochMs);
+  const sig = Buffer.from(st.sig, "hex");
+  const kp = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(Buffer.from(commitmentKey)));
+  if (!kp.verify(commitmentHash(channelId, spent, nonce, epochMs), sig)) {
+    throw new ApiError("signature does not match the channel's commitment key", 402);
+  }
+  return { spent, nonce, epochMs, sig };
+}
+
+async function priceFor(channelId: bigint): Promise<{ price: bigint; forwardId: string | null }> {
+  const fwd = (await getForwards()).find((f) => f.channelId === channelId.toString());
+  return fwd ? { price: BigInt(fwd.strikePerMillion), forwardId: fwd.id } : { price: SPOT_PER_MILLION, forwardId: null };
+}
+
+// ---- the model ----
+
+const completions = new Map<string, { words: string[]; exp: number }>();
+
+export function modelInfo() {
+  return process.env.LLM_API_KEY
+    ? { kind: "llm" as const, label: process.env.LLM_MODEL ?? "llama-3.3-70b-versatile" }
+    : { kind: "reference" as const, label: "reference-generator (deterministic, not an LLM)" };
+}
+
+export function referenceCompletion(prompt: string): string[] {
+  const p = prompt.replace(/\s+/g, " ").trim();
+  const text = `You asked: "${p}" This reply comes from Ampere's reference generator, a deterministic stand-in for a model, so what matters here is how it is being paid for. It is leaving the provider twelve tokens at a time. After each chunk your browser adds the price of those tokens to a running total, hashes the total together with the channel id, a nonce and a millisecond timestamp, and signs that hash with a key that never left this page. The provider checks the signature against the public key stored in the channel contract on Stellar testnet. If it verifies and covers everything served so far, the next chunk is released. If it does not, the stream stops right here. None of these intermediate signatures touches the chain, which is why they are free and instant. When you press Settle, the provider submits only the last one, and the contract pays it the difference between that total and whatever it has already claimed. One transaction settles the whole conversation, the remainder of the deposit stays yours, and if this channel belongs to a forward, the same claim is the proof of delivery that decides whether the provider keeps its stake.`;
+  return text.split(" ");
+}
+
+async function completionFor(id: string, prompt: string): Promise<string[]> {
+  if (modelInfo().kind === "reference") return referenceCompletion(prompt);
+  const hit = completions.get(id);
+  if (hit) return hit.words;
+  const res = await fetch(`${process.env.LLM_BASE_URL ?? "https://api.groq.com/openai/v1"}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${process.env.LLM_API_KEY}` },
+    body: JSON.stringify({ model: modelInfo().label, max_tokens: 400, messages: [{ role: "user", content: prompt }] }),
+  });
+  if (!res.ok) throw new ApiError(`upstream model returned ${res.status}`, 409);
+  const j = (await res.json()) as { choices: { message: { content: string } }[] };
+  const words = (j.choices[0]?.message.content ?? "").split(" ");
+  for (const [k, v] of completions) if (v.exp < Date.now()) completions.delete(k);
+  completions.set(id, { words, exp: Date.now() + 600_000 });
+  return words;
+}
+
+// ---- metered inference ----
+
+export interface InferResponse {
+  text: string;
+  tokens: number;
+  served: number;
+  total: number;
+  done: boolean;
+  /** The cumulative `spent` the client must sign before the next chunk (or to close out). */
+  owed: string;
+  pricePerMillion: string;
+  session: string;
+}
+
+export type BatchSize = "part" | "rest";
+
+/**
+ * Serve a prompt, or with `batch` a simulated bulk workload that draws down the
+ * rest of the channel (or 40% of it) in ten signed blocks. Forwards are sold in
+ * million-token lots, far more than anyone wants to watch being typed out.
+ */
+export async function startInference(channelId: bigint, prompt: string, state: SignedState | null, batch: BatchSize | null = null): Promise<InferResponse> {
+  if (!batch && (!prompt.trim() || prompt.length > 2000)) throw new ApiError("prompt must be 1 to 2000 characters");
+  const ch = await loadChannel(channelId);
+  if (ch.status[0] !== "Open") throw new ApiError(`channel #${channelId} is ${ch.status[0].toLowerCase()}`, 409);
+  if (Number(ch.deadline) <= (await ledgerNow())) throw new ApiError(`channel #${channelId} is past its deadline`, 409);
+  let base = ch.paid;
+  if (state) {
+    const v = verifyState(channelId, ch.commitment_key, state);
+    if (v.spent > base) base = v.spent;
+  }
+  const { price } = await priceFor(channelId);
+  const id = randomBytes(9).toString("base64url");
+  if (batch) {
+    const room = ((ch.deposit - base) * LOT) / price;
+    const total = Number(batch === "rest" ? room : (room * 2n) / 5n);
+    if (total < 1) throw new ApiError("the channel deposit is fully drawn", 402);
+    return nextChunk({ ch: channelId.toString(), price: price.toString(), base: base.toString(), served: 0, total, prompt: "", id, exp: Date.now() + 600_000, block: Math.ceil(total / 10) }, []);
+  }
+  const words = await completionFor(id, prompt);
+  if (base + costOf(BigInt(words.length), price) > ch.deposit) {
+    throw new ApiError("the channel deposit cannot cover another completion", 402);
+  }
+  return nextChunk({ ch: channelId.toString(), price: price.toString(), base: base.toString(), served: 0, total: words.length, prompt, id, exp: Date.now() + 600_000 }, words);
+}
+
+export async function continueInference(token: string, state: SignedState): Promise<InferResponse> {
+  const s = openSession(token);
+  const channelId = BigInt(s.ch);
+  const ch = await loadChannel(channelId);
+  const owed = BigInt(s.base) + costOf(BigInt(s.served), BigInt(s.price));
+  const v = verifyState(channelId, ch.commitment_key, state);
+  if (v.spent < owed) throw new ApiError(`payment required: signed ${v.spent}, owed ${owed} stroops`, 402);
+  if (v.spent > ch.deposit) throw new ApiError("signed state exceeds the channel deposit", 402);
+  return nextChunk(s, s.block ? [] : await completionFor(s.id, s.prompt));
+}
+
+function nextChunk(s: Session, words: string[]): InferResponse {
+  let text: string, count: number;
+  if (s.block) {
+    count = Math.min(s.block, s.total - s.served);
+    const n = Math.floor(s.served / s.block) + 1;
+    text = count ? `block ${String(n).padStart(2, "0")}/${String(Math.ceil(s.total / s.block)).padStart(2, "0")}   ${count.toLocaleString("en-US")} tokens   simulated workload\n` : "";
+  } else {
+    const slice = words.slice(s.served, s.served + CHUNK_TOKENS);
+    count = slice.length;
+    text = (s.served > 0 && count ? " " : "") + slice.join(" ");
+  }
+  const served = s.served + count;
+  return {
+    text,
+    tokens: count,
+    served,
+    total: s.total,
+    done: served >= s.total,
+    owed: (BigInt(s.base) + costOf(BigInt(served), BigInt(s.price))).toString(),
+    pricePerMillion: s.price,
+    session: sealSession({ ...s, served }),
+  };
+}
+
+// ---- on-chain actions taken by the provider ----
+
+export async function claim(channelId: bigint, state: SignedState) {
+  const ch = await loadChannel(channelId);
+  const v = verifyState(channelId, ch.commitment_key, state);
+  if (v.spent <= ch.paid) throw new ApiError("nothing new to claim on this channel", 409);
+  if (v.spent > ch.deposit) throw new ApiError("signed state exceeds the channel deposit", 402);
+  const c = await invoke("provider", CHANNEL, "claim", [sU64(channelId), sI128(v.spent), sU64(v.nonce), sU64(v.epochMs), sBytes(v.sig)]);
+  invalidateForwards();
+  const { forwardId } = await priceFor(channelId);
+  let receiptTx: string | null = null;
+  let tokensDelivered: string | null = null;
+  if (forwardId !== null) {
+    const f = await readForward(BigInt(forwardId));
+    if (f.status === "Sold" || f.status === "Delivered") {
+      const r = await invoke<bigint>("provider", FORWARD, "submit_delivery_receipt", [sU64(BigInt(forwardId))]);
+      receiptTx = r.hash;
+      tokensDelivered = r.value.toString();
+      invalidateForwards();
+    }
+  }
+  return { claimTx: c.hash, paid: (v.spent - ch.paid).toString(), forwardId, receiptTx, tokensDelivered };
+}
+
+export async function settle(forwardId: bigint) {
+  const f = await readForward(forwardId).catch(() => {
+    throw new ApiError(`forward #${forwardId} does not exist`, 404);
+  });
+  if (f.status !== "Sold" && f.status !== "Delivered") throw new ApiError(`forward #${forwardId} is ${f.status.toLowerCase()}, nothing to settle`, 409);
+  const full = BigInt(f.paid) >= BigInt(f.notional);
+  const now = await ledgerNow();
+  if (!full && now <= f.deliveryEpoch) throw new ApiError(`delivery window is still open for ${f.deliveryEpoch - now}s`, 409);
+  const r = await invoke("provider", FORWARD, "settle_forward", [sU64(forwardId)]);
+  invalidateForwards();
+  return { settleTx: r.hash, forward: await readForward(forwardId) };
+}
+
+const listingKinds = {
+  flash: { seconds: 240, lots: 1n, strike: USDC * 2n },
+  hour: { seconds: 3600, lots: 2n, strike: (USDC * 9n) / 5n },
+  day: { seconds: 86_400, lots: 5n, strike: (USDC * 3n) / 2n },
+  month: { seconds: 30 * 86_400, lots: 10n, strike: (USDC * 6n) / 5n },
+} as const;
+export type ListingKind = keyof typeof listingKinds;
+export const isListingKind = (k: unknown): k is ListingKind => typeof k === "string" && k in listingKinds;
+
+export async function createListing(kind: ListingKind) {
+  const now = await ledgerNow();
+  const open = (await getForwards()).filter((f) => f.status === "Listed" && f.deliveryEpoch > now);
+  if (open.length >= 24) throw new ApiError("the demo provider already has 24 open listings, buy one of those", 429);
+  const { seconds, lots, strike } = listingKinds[kind];
+  const provider = keyFor("provider").publicKey();
+  const stake = (lots * strike * 11n) / 10n;
+  const acct = await read<{ total: bigint; locked: bigint }>(BOND, "bond_of", [sAddr(provider)]);
+  if (acct.total - acct.locked < stake) {
+    await invoke("provider", BOND, "post_bond", [sAddr(provider), sI128(stake + 200n * USDC)]);
+  }
+  const r = await invoke<bigint>("provider", FORWARD, "list_forward", [
+    sAddr(provider), sStr("ampere-ref-70b"), sU64(lots * LOT), sI128(strike), sU64(now + seconds),
+  ]);
+  invalidateForwards();
+  return { listTx: r.hash, forwardId: r.value.toString() };
+}
