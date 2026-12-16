@@ -5,7 +5,8 @@
 //! tokens, backed by stake of 110% of notional held in the `bond` contract.
 //!
 //! Money flows once. `buy_forward` opens a `channel` from the buyer to the
-//! provider with the notional as its deposit and `deadline = delivery_epoch`;
+//! provider with the notional as its deposit and
+//! `deadline = delivery_epoch + dispute_secs`;
 //! that deposit is the buyer's escrow. As tokens stream, the buyer signs
 //! cumulative commitments and the provider claims them, so the provider is
 //! paid per proven token. Delivery is read from the channel's own recorded
@@ -14,17 +15,22 @@
 //!
 //! Settlement:
 //! - fully delivered: stake is released (`Settled`);
-//! - short or absent after the epoch: the buyer receives
-//!   `SLASH_MISSED_BPS` (50%) of the stake scaled by the shortfall fraction, the
-//!   rest of the stake is released (`Slashed`);
+//! - short or absent: only after the delivery epoch *and* the dispute window
+//!   (`dispute_secs`, 1 minute to 24 hours, set by the provider when listing).
+//!   During the window the provider can still land any signed states it holds.
+//!   Then `SLASH_MISSED_BPS` (50%) of the stake, scaled by the shortfall, is
+//!   taken from the provider. The buyer receives it up to what the buyer
+//!   actually paid through the channel, and the rest is burned (`Slashed`);
 //! - never sold: `expire_forward` / `cancel_forward` release the stake.
 //!
 //! The buyer reclaims the unspent channel deposit with `channel.timeout_refund`
 //! once the deadline has passed.
 //!
-//! Known limit: delivery is acknowledged by the buyer's signatures, so a buyer
-//! who refuses to sign can make a provider look short. That is inherent to
-//! buyer-metered channels; see the README's trust section.
+//! Griefing: delivery is acknowledged by the buyer's signatures, so a buyer
+//! who refuses to sign can make a provider look short. Capping the buyer's
+//! payout at what it paid makes that worthless to the buyer: refusing to sign
+//! from the start earns nothing, and the provider is still punished for any
+//! real shortfall because the excess is burned rather than returned.
 //!
 //! Money is i128 stroops (7 decimals), all arithmetic is checked, no floats.
 #![no_std]
@@ -43,6 +49,9 @@ pub const STAKE_BPS: i128 = 11_000;
 /// linearly by the fraction delivered.
 pub const SLASH_MISSED_BPS: i128 = 5_000;
 pub const BPS: i128 = 10_000;
+/// Bounds on the dispute window that follows the delivery epoch.
+pub const MIN_DISPUTE_SECS: u64 = 60;
+pub const MAX_DISPUTE_SECS: u64 = 24 * 60 * 60;
 
 const DAY_LEDGERS: u32 = 17_280;
 const TTL_EXTEND_TO: u32 = 30 * DAY_LEDGERS;
@@ -66,6 +75,8 @@ pub enum ForwardError {
     DeliveryLate = 10,
     Overflow = 11,
     NotConfigured = 12,
+    /// The dispute window is outside `MIN_DISPUTE_SECS..=MAX_DISPUTE_SECS`.
+    InvalidDispute = 13,
 }
 
 #[contracttype]
@@ -95,6 +106,8 @@ pub struct Forward {
     pub strike_per_million: i128,
     /// Ledger seconds.
     pub delivery_epoch: u64,
+    /// Seconds after `delivery_epoch` before a short delivery can be slashed.
+    pub dispute_secs: u64,
     /// lots * strike, in stroops.
     pub notional: i128,
     /// Stake locked in `bond`: 110% of notional.
@@ -121,6 +134,7 @@ pub struct ForwardListed {
     pub tokens_committed: u64,
     pub strike_per_million: i128,
     pub delivery_epoch: u64,
+    pub dispute_secs: u64,
     pub notional: i128,
     pub stake: i128,
 }
@@ -156,6 +170,8 @@ pub struct StakeSlashed {
     #[topic]
     pub forward_id: u64,
     pub to_buyer: i128,
+    /// Slashed beyond what the buyer had paid, so burned instead.
+    pub burned: i128,
     pub slash_bps: i128,
     pub tokens_delivered: u64,
     pub tokens_committed: u64,
@@ -254,8 +270,12 @@ impl ForwardContract {
         tokens_committed: u64,
         strike_per_million: i128,
         delivery_epoch: u64,
+        dispute_secs: u64,
     ) -> Result<u64, ForwardError> {
         provider.require_auth();
+        if !(MIN_DISPUTE_SECS..=MAX_DISPUTE_SECS).contains(&dispute_secs) {
+            return Err(ForwardError::InvalidDispute);
+        }
         if model_id.is_empty() {
             return Err(ForwardError::InvalidModel);
         }
@@ -272,12 +292,19 @@ impl ForwardContract {
         let notional = lots
             .checked_mul(strike_per_million)
             .ok_or(ForwardError::Overflow)?;
-        let stake = notional.checked_mul(STAKE_BPS).ok_or(ForwardError::Overflow)? / BPS;
+        let stake = notional
+            .checked_mul(STAKE_BPS)
+            .ok_or(ForwardError::Overflow)?
+            / BPS;
         if stake <= 0 {
             return Err(ForwardError::InvalidPrice);
         }
 
-        let id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(0u64);
+        let id: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::NextId)
+            .unwrap_or(0u64);
         let next = id.checked_add(1).ok_or(ForwardError::Overflow)?;
         env.storage().instance().set(&DataKey::NextId, &next);
         bump_instance(&env);
@@ -295,6 +322,7 @@ impl ForwardContract {
                 tokens_delivered: 0,
                 strike_per_million,
                 delivery_epoch,
+                dispute_secs,
                 notional,
                 stake,
                 channel_id: None,
@@ -308,6 +336,7 @@ impl ForwardContract {
             tokens_committed,
             strike_per_million,
             delivery_epoch,
+            dispute_secs,
             notional,
             stake,
         }
@@ -334,7 +363,7 @@ impl ForwardContract {
     }
 
     /// Buyer takes the forward. Opens the channel whose deposit is the escrow
-    /// (the notional) and whose deadline is the delivery epoch. `commitment_key`
+    /// (the notional) and whose deadline is the end of the dispute window. `commitment_key`
     /// is the ed25519 key the buyer will sign usage commitments with.
     /// Returns the channel id.
     pub fn buy_forward(
@@ -355,13 +384,17 @@ impl ForwardContract {
             return Err(ForwardError::DeliveryLate);
         }
         let token = cfg(&env, DataKey::Token)?;
+        let deadline = f
+            .delivery_epoch
+            .checked_add(f.dispute_secs)
+            .ok_or(ForwardError::Overflow)?;
         let channel_id = ChannelClient::new(&env, &cfg(&env, DataKey::Channel)?).open(
             &buyer,
             &f.provider,
             &token,
             &commitment_key,
             &f.notional,
-            &f.delivery_epoch,
+            &deadline,
         );
         f.buyer = Some(buyer.clone());
         f.channel_id = Some(channel_id);
@@ -425,7 +458,9 @@ impl ForwardContract {
     }
 
     /// Permissionless. Fully delivered: release the stake now. Otherwise only
-    /// after the delivery epoch: slash the buyer's share and release the rest.
+    /// once the delivery epoch and the dispute window have both passed: slash
+    /// by the shortfall, pay the buyer up to what it paid, burn the excess, and
+    /// release the rest.
     pub fn settle_forward(env: Env, forward_id: u64) -> Result<(), ForwardError> {
         let mut f = load(&env, forward_id)?;
         if f.status != ForwardStatus::Sold && f.status != ForwardStatus::Delivered {
@@ -434,7 +469,7 @@ impl ForwardContract {
         let buyer = f.buyer.clone().ok_or(ForwardError::WrongStatus)?;
         let bond = BondClient::new(&env, &cfg(&env, DataKey::Bond)?);
 
-        let (delivered, _spent) = proven(&env, &f)?;
+        let (delivered, spent) = proven(&env, &f)?;
         let delivered = delivered.max(f.tokens_delivered);
         f.tokens_delivered = delivered;
 
@@ -451,7 +486,11 @@ impl ForwardContract {
             return Ok(());
         }
 
-        if env.ledger().timestamp() <= f.delivery_epoch {
+        let dispute_end = f
+            .delivery_epoch
+            .checked_add(f.dispute_secs)
+            .ok_or(ForwardError::Overflow)?;
+        if env.ledger().timestamp() <= dispute_end {
             return Err(ForwardError::DeliveryNotDue);
         }
         // shortfall fraction in bps, then the slash share scaled by it
@@ -463,17 +502,26 @@ impl ForwardContract {
             .ok_or(ForwardError::Overflow)?
             / BPS;
 
-        let to_buyer = bond.slash_forward(&forward_id, &buyer, &slash_bps);
-        f.status = if to_buyer > 0 {
+        let slashed = f
+            .stake
+            .checked_mul(slash_bps)
+            .ok_or(ForwardError::Overflow)?
+            / BPS;
+        let to_buyer = bond.slash_forward(&forward_id, &buyer, &slash_bps, &spent);
+        let burned = slashed
+            .checked_sub(to_buyer)
+            .ok_or(ForwardError::Overflow)?;
+        f.status = if slashed > 0 {
             ForwardStatus::Slashed
         } else {
             ForwardStatus::Settled
         };
         save(&env, &f);
-        if to_buyer > 0 {
+        if slashed > 0 {
             StakeSlashed {
                 forward_id,
                 to_buyer,
+                burned,
                 slash_bps,
                 tokens_delivered: delivered,
                 tokens_committed: f.tokens_committed,
@@ -520,7 +568,10 @@ impl ForwardContract {
     }
 
     pub fn forward_count(env: Env) -> u64 {
-        env.storage().instance().get(&DataKey::NextId).unwrap_or(0u64)
+        env.storage()
+            .instance()
+            .get(&DataKey::NextId)
+            .unwrap_or(0u64)
     }
 }
 

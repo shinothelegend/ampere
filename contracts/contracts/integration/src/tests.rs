@@ -28,6 +28,8 @@ const STRIKE: i128 = 4 * USDC;
 const NOTIONAL: i128 = 20 * USDC;
 const STAKE: i128 = 22 * USDC;
 const BOND: i128 = 100 * USDC;
+const DISPUTE: u64 = 600;
+const AFTER_DISPUTE: u64 = EPOCH + DISPUTE + 1;
 
 struct World<'a> {
     env: Env,
@@ -87,6 +89,7 @@ impl World<'_> {
             &TOKENS,
             &STRIKE,
             &EPOCH,
+            &DISPUTE,
         )
     }
     fn buy(&self, id: u64) -> u64 {
@@ -112,11 +115,23 @@ fn full_delivery_end_to_end() {
     let prov0 = w.token.balance(&w.provider);
 
     let id = w.list();
-    assert_eq!(w.bond.bond_of(&w.provider).locked, STAKE, "110% stake locked in bond");
+    assert_eq!(
+        w.bond.bond_of(&w.provider).locked,
+        STAKE,
+        "110% stake locked in bond"
+    );
 
     let ch = w.buy(id);
-    assert_eq!(w.token.balance(&w.buyer), buyer0 - NOTIONAL, "escrow left the buyer");
-    assert_eq!(w.token.balance(&w.chan.address), NOTIONAL, "and sits in the channel");
+    assert_eq!(
+        w.token.balance(&w.buyer),
+        buyer0 - NOTIONAL,
+        "escrow left the buyer"
+    );
+    assert_eq!(
+        w.token.balance(&w.chan.address),
+        NOTIONAL,
+        "and sits in the channel"
+    );
 
     // stream in three increments, receipts follow the signed spend
     w.stream(ch, 5 * USDC, 1);
@@ -125,18 +140,28 @@ fn full_delivery_end_to_end() {
     assert_eq!(w.fwd.submit_delivery_receipt(&id), 3_000_000);
     w.stream(ch, NOTIONAL, 9);
     assert_eq!(w.fwd.submit_delivery_receipt(&id), TOKENS);
-    assert_eq!(w.fwd.get_forward(&id).status, forward::ForwardStatus::Delivered);
+    assert_eq!(
+        w.fwd.get_forward(&id).status,
+        forward::ForwardStatus::Delivered
+    );
 
     w.fwd.settle_forward(&id);
-    assert_eq!(w.fwd.get_forward(&id).status, forward::ForwardStatus::Settled);
-    assert_eq!(w.token.balance(&w.provider), prov0 + NOTIONAL, "provider earned the notional");
+    assert_eq!(
+        w.fwd.get_forward(&id).status,
+        forward::ForwardStatus::Settled
+    );
+    assert_eq!(
+        w.token.balance(&w.provider),
+        prov0 + NOTIONAL,
+        "provider earned the notional"
+    );
     assert_eq!(w.bond.bond_of(&w.provider).locked, 0, "stake released");
     assert_eq!(w.bond.free_of(&w.provider), BOND);
     assert_eq!(w.token.balance(&w.buyer), buyer0 - NOTIONAL);
 }
 
 #[test]
-fn zero_delivery_slashes_half_the_stake_and_the_buyer_reclaims_escrow() {
+fn zero_delivery_slashes_half_the_stake_but_a_buyer_that_never_signed_gains_nothing() {
     let w = world();
     let buyer0 = w.token.balance(&w.buyer);
     let id = w.list();
@@ -145,20 +170,53 @@ fn zero_delivery_slashes_half_the_stake_and_the_buyer_reclaims_escrow() {
     // The channel has no claim at all. This is the real `NoClaim` error path:
     // forward must read it as "nothing delivered", not as a failure.
     w.at(EPOCH + 1);
+    assert!(
+        w.fwd.try_settle_forward(&id).is_err(),
+        "the dispute window is still open"
+    );
+    w.at(AFTER_DISPUTE);
     w.fwd.settle_forward(&id);
     let fw = w.fwd.get_forward(&id);
     assert_eq!(fw.status, forward::ForwardStatus::Slashed);
     assert_eq!(fw.tokens_delivered, 0);
 
+    // The provider loses half its stake. The buyer refused (or never needed)
+    // to sign for anything, so refusing to sign is worth nothing to it: the
+    // slash is burned instead of paid out.
     let slashed = STAKE / 2;
-    assert_eq!(w.token.balance(&w.buyer), buyer0 - NOTIONAL + slashed);
     assert_eq!(w.bond.bond_of(&w.provider).total, BOND - slashed);
     assert_eq!(w.bond.bond_of(&w.provider).locked, 0);
+    assert_eq!(w.bond.burned(), slashed);
+    assert_eq!(w.token.balance(&w.buyer), buyer0 - NOTIONAL);
 
-    // escrow comes back through the channel's own refund path
+    // escrow comes back through the channel's own refund path, in full
     assert_eq!(w.chan.timeout_refund(&ch), NOTIONAL);
-    assert_eq!(w.token.balance(&w.buyer), buyer0 + slashed);
+    assert_eq!(w.token.balance(&w.buyer), buyer0);
     assert_eq!(w.token.balance(&w.chan.address), 0);
+}
+
+#[test]
+fn griefing_by_refusing_to_sign_is_never_profitable() {
+    // Whatever share of the stake is slashed, a buyer ends up with at most
+    // what it put in plus what it paid: it cannot turn a forward into profit
+    // by withholding signatures.
+    for paid in [0, 1, USDC, 5 * USDC, 12 * USDC] {
+        let w = world();
+        let buyer0 = w.token.balance(&w.buyer);
+        let id = w.list();
+        let ch = w.buy(id);
+        if paid > 0 {
+            w.stream(ch, paid, 1);
+        }
+        w.at(AFTER_DISPUTE);
+        w.fwd.settle_forward(&id);
+        w.chan.timeout_refund(&ch);
+        let gain = w.token.balance(&w.buyer) - buyer0;
+        assert!(
+            gain <= 0,
+            "paid {paid}: buyer gained {gain} net of what it paid"
+        );
+    }
 }
 
 #[test]
@@ -170,11 +228,14 @@ fn partial_delivery_slashes_in_proportion() {
     let ch = w.buy(id);
     w.stream(ch, 12 * USDC, 4); // 60% delivered
 
-    w.at(EPOCH + 1);
+    w.at(AFTER_DISPUTE);
     w.fwd.settle_forward(&id);
     // 40% shortfall => 20% of the 22 USDC stake
     let slashed = STAKE * 2_000 / 10_000;
-    assert_eq!(w.fwd.get_forward(&id).status, forward::ForwardStatus::Slashed);
+    assert_eq!(
+        w.fwd.get_forward(&id).status,
+        forward::ForwardStatus::Slashed
+    );
     assert_eq!(w.bond.bond_of(&w.provider).total, BOND - slashed);
 
     assert_eq!(w.chan.timeout_refund(&ch), NOTIONAL - 12 * USDC);
@@ -184,11 +245,26 @@ fn partial_delivery_slashes_in_proportion() {
 }
 
 #[test]
-fn provider_cannot_claim_after_the_epoch_so_late_delivery_cannot_be_forged() {
+fn signatures_held_by_the_provider_can_land_during_the_dispute_window() {
     let w = world();
     let id = w.list();
     let ch = w.buy(id);
-    w.at(EPOCH + 1);
+    w.at(EPOCH + DISPUTE); // last second of the window
+    w.stream(ch, NOTIONAL, 3);
+    w.fwd.settle_forward(&id);
+    assert_eq!(
+        w.fwd.get_forward(&id).status,
+        forward::ForwardStatus::Settled
+    );
+    assert_eq!(w.bond.free_of(&w.provider), BOND);
+}
+
+#[test]
+fn provider_cannot_claim_after_the_dispute_window() {
+    let w = world();
+    let id = w.list();
+    let ch = w.buy(id);
+    w.at(AFTER_DISPUTE);
     let hash = w.chan.commitment_hash(&ch, &NOTIONAL, &1, &1);
     let sig = BytesN::from_array(&w.env, &w.key.sign(&hash.to_array()).to_bytes());
     assert!(w.chan.try_claim(&ch, &NOTIONAL, &1, &1, &sig).is_err());
@@ -217,6 +293,7 @@ fn stake_must_be_backed_by_real_bond() {
         &TOKENS,
         &STRIKE,
         &EPOCH,
+        &DISPUTE,
     );
     assert!(r.is_err());
     assert_eq!(w.fwd.forward_count(), 0);
@@ -232,7 +309,7 @@ fn only_the_forward_contract_can_move_locked_stake() {
     assert!(w.bond.try_release_forward(&id).is_err());
     assert!(w
         .bond
-        .try_slash_forward(&id, &w.buyer, &10_000)
+        .try_slash_forward(&id, &w.buyer, &10_000, &i128::MAX)
         .is_err());
     assert_eq!(w.bond.bond_of(&w.provider).locked, STAKE);
 
@@ -268,7 +345,35 @@ fn bond_reads_the_real_channel_for_quality_attestations() {
     // this buyer actually paid the provider.
     assert_eq!(paid, (BOND * 2_000 / 10_000).min(free).min(10 * USDC));
     assert_eq!(paid, 10 * USDC);
+    // Payouts are pulled, so no list of payees can grow without bound.
+    assert_eq!(w.token.balance(&w.buyer), buyer_before);
+    assert_eq!(w.bond.claim_quality_payout(&ch), paid);
     assert_eq!(w.token.balance(&w.buyer), buyer_before + paid);
+}
+
+#[test]
+fn a_keeper_claims_for_an_offline_provider_and_earns_the_bounty() {
+    let w = world();
+    w.chan.set_keeper_bounty(&w.provider, &100); // 1%
+    let id = w.list();
+    let ch = w.buy(id);
+    let prov0 = w.token.balance(&w.provider);
+    let keeper = Address::generate(&w.env);
+    let ms = 1_700_000_000_001;
+    let hash = w.chan.commitment_hash(&ch, &NOTIONAL, &1, &ms);
+    let sig = BytesN::from_array(&w.env, &w.key.sign(&hash.to_array()).to_bytes());
+    w.chan.claim_for(&keeper, &ch, &NOTIONAL, &1, &ms, &sig);
+    assert_eq!(w.token.balance(&keeper), NOTIONAL / 100);
+    assert_eq!(
+        w.token.balance(&w.provider),
+        prov0 + NOTIONAL - NOTIONAL / 100
+    );
+    // and the keeper's claim is the delivery proof like any other
+    w.fwd.settle_forward(&id);
+    assert_eq!(
+        w.fwd.get_forward(&id).status,
+        forward::ForwardStatus::Settled
+    );
 }
 
 #[test]
