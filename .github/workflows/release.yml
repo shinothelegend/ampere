@@ -1,0 +1,43 @@
+# Builds the three contracts on GitHub's runners from a tagged commit, publishes
+# the WASM as a release with a signed build-provenance attestation, and submits
+# the hashes to stellar.expert so the deployed contracts show their source.
+# The testnet deployment in deployments/testnet.json uses exactly these files.
+name: Release contracts
+on:
+  push:
+    tags:
+      - "contracts-v*"
+
+permissions:
+  id-token: write
+  contents: write
+  attestations: write
+
+jobs:
+  channel:
+    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
+    with:
+      release_name: ${{ github.ref_name }}
+      release_description: "Ampere channel contract: metered one-way payment channels with keeper claims."
+      relative_path: "contracts"
+      package: "channel"
+    secrets:
+      release_token: ${{ secrets.GITHUB_TOKEN }}
+  bond:
+    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
+    with:
+      release_name: ${{ github.ref_name }}
+      release_description: "Ampere bond contract: provider stake, quality attestations and forward slashing."
+      relative_path: "contracts"
+      package: "bond"
+    secrets:
+      release_token: ${{ secrets.GITHUB_TOKEN }}
+  forward:
+    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
+    with:
+      release_name: ${{ github.ref_name }}
+      release_description: "Ampere forward contract: staked token-credit forwards with a dispute window."
+      relative_path: "contracts"
+      package: "forward"
+    secrets:
+      release_token: ${{ secrets.GITHUB_TOKEN }}

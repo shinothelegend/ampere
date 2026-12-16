@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "bond"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "ampere-shared",
  "soroban-sdk",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "channel"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "ampere-shared",
  "ed25519-dalek",
@@ -788,7 +788,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "forward"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "ampere-shared",
  "soroban-sdk",
