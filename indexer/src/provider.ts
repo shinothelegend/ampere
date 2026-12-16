@@ -118,7 +118,14 @@ export function verifyState(channelId: bigint, commitmentKey: Uint8Array, st: Si
 }
 
 async function priceFor(channelId: bigint): Promise<{ price: bigint; forwardId: string | null }> {
-  const fwd = (await getForwards()).find((f) => f.channelId === channelId.toString());
+  const find = async () => (await getForwards()).find((f) => f.channelId === channelId.toString());
+  let fwd = await find();
+  if (!fwd) {
+    // The cached list may predate the sale that opened this channel. Look again
+    // before concluding it is a pay-as-you-go channel and billing the spot price.
+    invalidateForwards();
+    fwd = await find();
+  }
   return fwd ? { price: BigInt(fwd.strikePerMillion), forwardId: fwd.id } : { price: SPOT_PER_MILLION, forwardId: null };
 }
 
