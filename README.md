@@ -115,8 +115,8 @@ A real model can replace the reference generator: set `LLM_API_KEY` (and optiona
 | Contract unit tests | `cd contracts && stellar contract build && cargo test --workspace` | channel 29, bond 24, forward 22 |
 | Contract integration tests, real compiled WASM of all three | same | 9 |
 | Lints | `cd contracts && cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| Provider signature and session checks | `npm --prefix indexer test` | 9 |
-| End to end against live testnet | `npm start`, then `cd indexer && npx tsx src/e2e.ts` | list, buy, stream, underpay refused, claim, receipt |
+| Provider signature, session and metering checks | `npm --prefix indexer test` | 16 |
+| End to end against live testnet | `npm start`, then `cd indexer && npx tsx src/e2e.ts` | list, buy, stream, underpay refused, signature replay refused, claim, receipt |
 
 The browser flow above was also run end to end on testnet, both endings, and is what the demo video shows. `provider-agent/` contains the earlier command-line clients for the same flows.
 
@@ -133,6 +133,7 @@ The browser flow above was also run end to end on testnet, both endings, and is 
 
 - **Delivery is acknowledged by the buyer's signatures.** A buyer who buys a forward and then refuses to sign for any usage makes the provider look short and collects the slash. This is inherent to buyer-metered channels and is not solved here. Provider-signed service receipts plus a dispute window would be the next step.
 - **The provider has to claim before the delivery date.** The channel rejects claims after its deadline. The demo provider claims when the client presses Settle; a production provider would hold the signed states itself and claim automatically.
+- **The provider keeps a meter per channel.** A signature only pays for new tokens because the backend remembers what each channel has already been served (`indexer/src/meter.ts`, persisted to disk). On serverless hosting that record is per instance, so a production deployment needs a shared store, otherwise an old signature could be replayed against a fresh instance until the channel is claimed.
 - **Scores can be gamed upward.** A provider can pay itself through its own channels and score itself highly. The payout cap stops the opposite attack (paying a provider dust to drain its bond with a bad score), but not fake praise.
 - **No millisecond on-chain time.** Soroban's ledger timestamp is whole seconds. `epoch_ms` is carried in each signed state as evidence, not used as a clock.
 - **Not interoperable with `@stellar/mpp` or `mppx`.** The design is MPP-style, but Ampere uses one multi-channel contract (so `forward` can read claims) and its own commitment byte layout.
