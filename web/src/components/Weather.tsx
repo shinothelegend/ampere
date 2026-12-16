@@ -10,6 +10,7 @@
  * Without WebGL2 nothing is drawn and the nav keeps its translucent CSS fill.
  */
 import { useEffect, useRef } from "react";
+import { currentTheme, onTheme } from "../lib/theme";
 import lensSrc from "../glass/lens.glsl?raw";
 import waterSrc from "../glass/water.glsl?raw";
 
@@ -124,6 +125,7 @@ uniform float boltA;
 uniform vec2 boltTop;
 uniform vec4 bolt[${MAX_SEGMENTS}];
 uniform int boltN;
+uniform float day;
 out vec4 o;
 float hash1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 vec3 over(vec3 c, vec2 p, vec2 at, vec2 r, vec3 tint, float a) {
@@ -174,7 +176,20 @@ void main() {
           + rain(s, 10., 430., 40., 1.05, rainOff.y, .12, 7., .45) * .30
           + rain(s, 17., 720., 74., 1.4, rainOff.z, .14, 13., .35) * .38;
   c += vec3(.80, .70, 1.) * r * wet * (1. + 1.8 * flash);
-  o = vec4(min(c, vec3(1.)), 1.);
+
+  if (day > .001) {
+    // Daylight: a pale lavender sky, the same clouds lit white with violet shadows, darker rain.
+    vec3 d = mix(vec3(.97, .95, 1.), vec3(.84, .77, .99), uv.y);
+    d = mix(d, vec3(.91, .84, 1.), .5 * clamp(1. - length((s - vec2(.15, .9) * screen) / screen), 0., 1.));
+    float a = clamp(cl.a, 0., 1.);
+    float lum = dot(cl.rgb / max(cl.a, .02), vec3(.3, .45, .25));
+    vec3 cloud = mix(vec3(.66, .56, .86), vec3(1., .99, 1.), clamp(lum * 2.4, 0., 1.));
+    d = mix(d, cloud, a * .92);
+    d += vec3(.12, .08, .2) * flash * (.2 + .8 * near);
+    d -= vec3(.34, .40, .16) * r * wet;
+    c = mix(c, d, day);
+  }
+  o = vec4(clamp(c, 0., 1.), 1.);
 }`;
 
 const glass = `#version 300 es
@@ -185,6 +200,7 @@ uniform float offY;
 uniform float scale;
 uniform float clock;
 uniform vec4 seasonMix;
+uniform float day;
 ${lensSrc}
 ${waterSrc}
 out vec4 o;
@@ -229,7 +245,7 @@ void main() {
     vec2 d = (q - uv) * .045 * (1. - abs(face));
     vec3 rgb = vec3(sceneAt(q + d).r, sceneAt(q).g, sceneAt(q - d).b);
     rgb = mix(rgb, sceneAt(reflection), rim);
-    rgb = mix(rgb, vec3(.09, .025, .2), .38 * abs(face));
+    rgb = mix(rgb, mix(vec3(.09, .025, .2), vec3(1., .98, 1.), day), .38 * abs(face));
     rgb = rgb * (1. - .9 * light.y) + vec3(.96, .9, 1.) * light.x * 1.5;
     glassShower(px, rgb);
     result = mix(result, vec4(rgb, 1.), k);
@@ -406,6 +422,7 @@ export function Weather() {
     let next = performance.now() / 1000 + 3 + Math.random() * 3;
     const born = performance.now() / 1000;
     let last = born, raf = 0, cloudClock = 0;
+    let day = currentTheme() === "light" ? 1 : 0;
 
     const frame = () => {
       raf = 0;
@@ -413,6 +430,9 @@ export function Weather() {
       const dt = Math.min(0.1, now - last);
       last = now;
       const moving = !still.matches;
+      const dayTarget = currentTheme() === "light" ? 1 : 0;
+      day += (dayTarget - day) * (moving ? Math.min(1, dt * 5) : 1);
+      if (Math.abs(dayTarget - day) < 0.002) day = dayTarget;
       if (moving) {
         layers.forEach(([speed, period], i) => { offsets[i] = (offsets[i] + speed * dt) % period; });
         cloudClock = (cloudClock + dt) % 2000;
@@ -464,6 +484,7 @@ export function Weather() {
       g1.uniform2f(u.boltTop, top[0], top[1]);
       g1.uniform1i(u.boltN, strike?.count ?? 0);
       if (strike) g1.uniform4fv(u.bolt, strike.segments);
+      g1.uniform1f(u.day, day);
       g1.drawArrays(g1.TRIANGLES, 0, 3);
 
       // A clean copy of the finished scene for the glass to bend.
@@ -498,16 +519,19 @@ export function Weather() {
       g2.uniform1f(u.pickerReveal, 1);
       g2.uniform1f(u.clock, now % 3600);
       g2.uniform4f(u.seasonMix, moving ? Math.min(1, (now - born) / 3) : 0, 0, 0, 0);
+      g2.uniform1f(u.day, day);
       g2.drawArrays(g2.TRIANGLES, 0, 3);
 
       const fading = cloudsAt > 0 && now - cloudsAt < 1.6;
-      if (!document.hidden && (moving || fading || contact.press > 0.01 || contact.target)) raf = requestAnimationFrame(frame);
+      const turning = day !== (currentTheme() === "light" ? 1 : 0);
+      if (!document.hidden && (moving || fading || turning || contact.press > 0.01 || contact.target)) raf = requestAnimationFrame(frame);
     };
     function wake() { if (!raf && !document.hidden && W) raf = requestAnimationFrame(frame); }
     // With reduced motion the scene stands still; redraw only when something moves it.
     document.addEventListener("visibilitychange", wake);
     addEventListener("scroll", wake, { passive: true });
     still.addEventListener("change", wake);
+    const offTheme = onTheme(wake);
     resize();
 
     return () => {
@@ -522,6 +546,7 @@ export function Weather() {
       document.removeEventListener("visibilitychange", wake);
       removeEventListener("scroll", wake);
       still.removeEventListener("change", wake);
+      offTheme();
     };
   }, []);
 

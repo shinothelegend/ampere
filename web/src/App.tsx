@@ -6,6 +6,7 @@ import { Button, ConfigCtx, ErrorNote, Skeleton, useConfig } from "./components/
 import { WalletMenu } from "./components/WalletMenu";
 import { Weather } from "./components/Weather";
 import { api, type Config } from "./lib/api";
+import { useTheme } from "./lib/theme";
 import { WalletProvider } from "./lib/wallet";
 import { Landing } from "./pages/Landing";
 
@@ -30,6 +31,26 @@ function Mark() {
   );
 }
 
+function ThemeToggle() {
+  const [theme, setTheme] = useTheme();
+  const light = theme === "light";
+  return (
+    <button type="button" onClick={() => setTheme(light ? "dark" : "light")} aria-label={light ? "Switch to dark mode" : "Switch to light mode"} title={light ? "Dark mode" : "Light mode"}
+      className="pointer-events-auto flex size-11 shrink-0 items-center justify-center rounded-full text-ink-300 transition-[color,transform] hover:text-ink-100 active:scale-90">
+      <svg aria-hidden viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        {light ? (
+          <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+        ) : (
+          <>
+            <circle cx="12" cy="12" r="4.2" />
+            <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+          </>
+        )}
+      </svg>
+    </button>
+  );
+}
+
 function useWide() {
   const query = "(min-width: 768px)";
   const [wide, setWide] = useState(() => matchMedia(query).matches);
@@ -46,7 +67,7 @@ function NavLinks({ className, glass }: { className: string; glass?: boolean }) 
   return (
     <nav aria-label="Main" data-glass={glass || undefined} className={className}>
       {links.map(([to, label]) => (
-        <NavLink key={to} to={to} className={({ isActive }) => `relative flex min-h-11 items-center justify-center rounded-full text-xs font-semibold transition-colors md:px-5 md:text-sm ${isActive ? "text-white" : "text-ink-300 hover:text-white"}`}>
+        <NavLink key={to} to={to} className={({ isActive }) => `relative flex min-h-11 items-center justify-center rounded-full text-xs font-semibold transition-colors md:px-3.5 md:text-sm lg:px-5 ${isActive ? "text-white" : "text-ink-300 hover:text-ink-100"}`}>
           {({ isActive }) => (
             <>
               {isActive && <motion.span layoutId="nav-pill" aria-hidden className="btn-grape absolute inset-0 rounded-full" transition={{ type: "spring", stiffness: 380, damping: 32 }} />}
@@ -97,13 +118,17 @@ function Shell() {
           <div data-glass className="glass-pill pointer-events-auto mx-auto flex max-w-[1120px] items-center gap-3 rounded-full py-1.5 pl-2 pr-2">
             <Mark />
             <NavLinks className="mx-auto flex gap-1" />
+            <ThemeToggle />
             <WalletMenu />
           </div>
         ) : (
           <div className="flex flex-col gap-2">
             <div data-glass className="glass-pill pointer-events-auto flex items-center justify-between rounded-full py-1 pl-1.5 pr-1.5">
               <Mark />
-              <WalletMenu />
+              <div className="flex items-center gap-1">
+                <ThemeToggle />
+                <WalletMenu />
+              </div>
             </div>
             <NavLinks glass className="glass-pill pointer-events-auto grid grid-cols-4 rounded-full p-1" />
           </div>

@@ -6,6 +6,7 @@
  * scrolling scrubs the animation in both directions.
  */
 import { useEffect, useRef } from "react";
+import { currentTheme, onTheme } from "../lib/theme";
 
 type Tone = 0 | 1 | 2; // grape, lilac, orchid: three shades of purple
 
@@ -30,11 +31,18 @@ export interface Shape {
 /** Ink width over ink height of a word in the display face at weight 800, for sizing its anchor. */
 export const WORD_RATIO = 5.67;
 
-const palettes = [
+const darkPalettes = [
   ["#9150ec", "#ad74f7", "#d4abff", "#f5ebff"],
   ["#9d5ef2", "#b987fa", "#e3c8ff", "#fbf8ff"],
   ["#a645d2", "#c46ae8", "#efb9ff", "#fdf0ff"],
 ];
+// On a light sky the highlight is the deepest shade, not the palest.
+const lightPalettes = [
+  ["#a983e8", "#8a4fe0", "#6d21c9", "#45108a"],
+  ["#b38cef", "#9558ea", "#7a2ee0", "#4f1396"],
+  ["#c487e2", "#a650d0", "#8a2bb8", "#5c0e80"],
+];
+const palette = () => (currentTheme() === "light" ? lightPalettes : darkPalettes).flat();
 
 const wide = (w: number) => w >= 900;
 
@@ -223,6 +231,7 @@ function sample(shape: Shape, w: number, h: number, n: number, rand: () => numbe
 /** Draws every token in one call: x, y, size and palette slot per token, in CSS pixels. */
 interface Painter {
   resize(w: number, h: number, dpr: number): void;
+  setPalette(colours: string[]): void;
   draw(data: Float32Array, n: number): void;
 }
 
@@ -273,7 +282,8 @@ function glPainter(canvas: HTMLCanvasElement): Painter | null {
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
   gl.useProgram(prog);
-  gl.uniform3fv(gl.getUniformLocation(prog, "pal"), new Float32Array(palettes.flat().flatMap(hex)));
+  const uPal = gl.getUniformLocation(prog, "pal");
+  gl.uniform3fv(uPal, new Float32Array(palette().flatMap(hex)));
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   const loc = gl.getAttribLocation(prog, "a");
@@ -282,6 +292,9 @@ function glPainter(canvas: HTMLCanvasElement): Painter | null {
   const uRes = gl.getUniformLocation(prog, "res"), uDpr = gl.getUniformLocation(prog, "dpr");
   let cap = 0;
   return {
+    setPalette(colours) {
+      gl.uniform3fv(uPal, new Float32Array(colours.flatMap(hex)));
+    },
     resize(w, h, dpr) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(uRes, w, h);
@@ -303,8 +316,11 @@ function canvasPainter(canvas: HTMLCanvasElement): Painter | null {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   let w = 0, h = 0;
-  const colours = palettes.flat();
+  let colours = palette();
   return {
+    setPalette(c) {
+      colours = c;
+    },
     resize(cw, ch, dpr) {
       w = cw;
       h = ch;
@@ -347,6 +363,7 @@ export function TokenField({ shapes, progress, intro = false, className = "" }: 
     let delay = new Float32Array(), dirX = new Float32Array(), dirY = new Float32Array();
     let z = new Float32Array(), size = new Float32Array(), phase = new Float32Array();
     let out = new Float32Array();
+    const offTheme = onTheme(() => painter.setPalette(palette()));
 
     const build = () => {
       const rect = canvas.getBoundingClientRect();
@@ -487,6 +504,7 @@ export function TokenField({ shapes, progress, intro = false, className = "" }: 
 
     return () => {
       alive = false;
+      offTheme();
       cancelAnimationFrame(raf);
       window.clearTimeout(resizeTimer);
       io.disconnect();
