@@ -78,7 +78,7 @@ function HeroCopy() {
       <p className="font-display text-[clamp(2.1rem,4.4vw,5rem)] font-extrabold leading-[1.04]">
         Every token has a price.{" "}<span className="sm:block">Now it has <Script>a market</Script></span>
       </p>
-      <div className="mt-7 flex flex-col gap-4 md:mt-9 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mt-7 flex flex-col items-start gap-4 md:mt-9">
         <div className="pointer-events-auto flex flex-wrap gap-3">
           <Link to="/terminal" className={`${primary} lg:min-h-14 lg:px-8 lg:text-base`}>Open the terminal <Arrow /></Link>
           <Link to="/market" className={`${ghost} lg:min-h-14 lg:px-8 lg:text-base`}>Browse forwards</Link>
