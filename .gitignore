@@ -1,0 +1,13 @@
+# Skill workspace: contains third-party reference images that must never be published
+.agents/
+node_modules/
+target/
+.env
+.env.*
+!.env.example
+*.secret
+.DS_Store
+dist/
+.vercel/
+.claude/
+*.tsbuildinfo
