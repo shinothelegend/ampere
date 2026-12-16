@@ -1,12 +1,12 @@
 # DoraHacks submission text
 
-Copy into the BUIDL form. Fill in the two links once they exist.
+Copy into the BUIDL form. Add the live demo link once the app is deployed.
 
 **Name:** Ampere
 
 **Tagline:** Every token has a price. Now it has a market.
 
-**GitHub:** _add after the repo is public_
+**GitHub:** https://github.com/shinothelegend/ampere
 
 **Live demo:** _add after deploying_
 
