@@ -2,18 +2,27 @@
 //!
 //! Providers bond USDC. Buyers attest quality (0..=100) for a channel they
 //! funded. If the spend-weighted average score of an epoch falls below
-//! `THRESHOLD_SCORE`, 20% of the provider's free bond is slashed and paid to the
-//! buyers who scored the provider below the threshold, pro rata by spend. The
-//! payout is capped at what those buyers paid the provider.
+//! `THRESHOLD_SCORE`, 20% of the provider's free bond is slashed and set aside
+//! for the buyers who scored the provider below the threshold, pro rata by
+//! spend. The payout is capped at what those buyers paid the provider.
+//!
+//! Each epoch keeps running totals, never a list, so there is no cap on how
+//! many buyers can attest and no way to fill an epoch with dust to block a
+//! slash. Harmed buyers each pull their own share with `claim_quality_payout`.
 //!
 //! Trust model:
 //! - An attestation is authorised by the channel funder's own `require_auth`;
 //!   the channel (funder, recipient, token, paid) is read from the `channel`
 //!   contract, never taken from a parameter.
 //! - Each attestation is weighted by what the buyer actually paid the provider
-//!   through that channel, and a channel with zero spend cannot attest. A
-//!   provider can still attest for itself with its own channels (self-dealing
-//!   costs it nothing); that is a known limit, not a defence.
+//!   through that channel. A channel must have paid at least
+//!   `MIN_ATTEST_SPEND` to attest, and a channel whose funder is the provider
+//!   itself cannot attest. A provider can still fund other accounts to praise
+//!   itself; that costs it real round trips but is not fully prevented.
+//! - Forward stake that is slashed goes to the buyer only up to what the buyer
+//!   actually paid through the forward's channel; the rest is burned (kept by
+//!   this contract with no way out). The provider loses the full slash either
+//!   way, and a buyer who refuses to sign gains nothing by it.
 //! - Stake locked for a forward is out of reach of quality slashing; forwards
 //!   are slashed by their own schedule via `slash_forward`.
 //!
@@ -21,7 +30,7 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Env, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Env,
 };
 
 use ampere_shared::ChannelClient;
@@ -33,8 +42,8 @@ pub const QUALITY_SLASH_BPS: i128 = 2_000;
 pub const BPS: i128 = 10_000;
 /// One attestation epoch, in ledger seconds (24h).
 pub const EPOCH_SECS: u64 = 24 * 60 * 60;
-/// Bound on payout loop size per provider-epoch.
-pub const MAX_ATTESTATIONS_PER_EPOCH: u32 = 64;
+/// Smallest spend that gives a channel a say: 0.1 USDC. Dust channels cannot attest.
+pub const MIN_ATTEST_SPEND: i128 = 1_000_000;
 
 const DAY_LEDGERS: u32 = 17_280;
 const TTL_EXTEND_TO: u32 = 30 * DAY_LEDGERS;
@@ -55,6 +64,7 @@ pub enum BondError {
     ThresholdNotBreached = 9,
     EpochNotEnded = 10,
     AlreadySlashed = 11,
+    /// No longer returned: epochs keep running totals and never fill up.
     EpochFull = 12,
     AlreadyLocked = 13,
     NoLock = 14,
@@ -63,6 +73,17 @@ pub enum BondError {
     InvalidBps = 17,
     Overflow = 18,
     NotConfigured = 19,
+    /// The channel's funder is the provider it would score.
+    SelfAttest = 20,
+    /// The channel paid less than `MIN_ATTEST_SPEND`.
+    SpendTooSmall = 21,
+    /// No attestation for this channel.
+    NotAttested = 22,
+    /// This attestation scored at or above the threshold, so it is owed nothing.
+    NotHarmed = 23,
+    /// The epoch has not been slashed (yet).
+    NotSlashed = 24,
+    AlreadyPaid = 25,
 }
 
 #[contracttype]
@@ -74,23 +95,34 @@ pub struct BondAccount {
     pub locked: i128,
 }
 
+/// One attestation, stored under its channel (one per channel, ever).
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AttestEntry {
+    pub provider: Address,
     pub funder: Address,
     pub channel_id: u64,
+    pub epoch: u64,
     pub score: u32,
     /// Stroops the funder had paid the provider through the channel at attest time.
     pub weight: i128,
+    /// Set once the funder's share of a quality slash has been paid.
+    pub paid_out: bool,
 }
 
+/// Running totals for one provider-epoch. Constant size, however many attest.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EpochBook {
-    pub entries: Vec<AttestEntry>,
+    pub count: u32,
     pub weight_sum: i128,
     /// sum(score * weight)
     pub weighted_score: i128,
+    /// Weight of the attestations below the threshold.
+    pub harmed_weight: i128,
+    pub harmed_count: u32,
+    /// Stroops taken from the bond for this epoch, owed to the harmed buyers.
+    pub slash: i128,
     pub slashed: bool,
 }
 
@@ -102,6 +134,8 @@ pub struct EpochSummary {
     pub weight_sum: i128,
     /// Floor of the spend-weighted average; 0 when there are no attestations.
     pub average_score: u32,
+    pub harmed_weight: i128,
+    pub slashed_amount: i128,
     pub slashed: bool,
 }
 
@@ -122,6 +156,8 @@ enum DataKey {
     Attested(u64),
     Epoch(Address, u64),
     Lock(u64),
+    /// Forward stake slashed beyond what the buyer was owed. Never leaves the contract.
+    Burned,
 }
 
 #[contractevent(topics = ["bond_posted"])]
@@ -161,6 +197,15 @@ pub struct BondSlashed {
     pub payees: u32,
 }
 
+#[contractevent(topics = ["quality_payout"])]
+pub struct QualityPayout {
+    #[topic]
+    pub provider: Address,
+    pub channel_id: u64,
+    pub funder: Address,
+    pub amount: i128,
+}
+
 #[contractevent(topics = ["stake_locked"])]
 pub struct StakeLocked {
     #[topic]
@@ -183,6 +228,8 @@ pub struct ForwardStakeSlashed {
     pub forward_id: u64,
     pub provider: Address,
     pub to_buyer: i128,
+    /// Slashed beyond what the buyer had paid: burned.
+    pub burned: i128,
     pub returned_to_provider: i128,
 }
 
@@ -220,7 +267,10 @@ fn load_account(env: &Env, provider: &Address) -> BondAccount {
                 .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
             acc
         }
-        None => BondAccount { total: 0, locked: 0 },
+        None => BondAccount {
+            total: 0,
+            locked: 0,
+        },
     }
 }
 
@@ -246,9 +296,12 @@ fn load_book(env: &Env, provider: &Address, epoch: u64) -> EpochBook {
             b
         }
         None => EpochBook {
-            entries: Vec::new(env),
+            count: 0,
             weight_sum: 0,
             weighted_score: 0,
+            harmed_weight: 0,
+            harmed_count: 0,
+            slash: 0,
             slashed: false,
         },
     }
@@ -375,8 +428,14 @@ impl BondContract {
         if channel.token != token_addr(&env)? {
             return Err(BondError::WrongToken);
         }
+        if channel.funder == channel.recipient {
+            return Err(BondError::SelfAttest);
+        }
         if channel.paid <= 0 {
             return Err(BondError::NoSpend);
+        }
+        if channel.paid < MIN_ATTEST_SPEND {
+            return Err(BondError::SpendTooSmall);
         }
         let akey = DataKey::Attested(channel_id);
         if env.storage().persistent().has(&akey) {
@@ -386,13 +445,11 @@ impl BondContract {
         let provider = channel.recipient.clone();
         let epoch = epoch_at(env.ledger().timestamp());
         let mut book = load_book(&env, &provider, epoch);
-        if book.entries.len() >= MAX_ATTESTATIONS_PER_EPOCH {
-            return Err(BondError::EpochFull);
-        }
         let contribution = channel
             .paid
             .checked_mul(i128::from(score))
             .ok_or(BondError::Overflow)?;
+        book.count = book.count.checked_add(1).ok_or(BondError::Overflow)?;
         book.weight_sum = book
             .weight_sum
             .checked_add(channel.paid)
@@ -401,14 +458,29 @@ impl BondContract {
             .weighted_score
             .checked_add(contribution)
             .ok_or(BondError::Overflow)?;
-        book.entries.push_back(AttestEntry {
-            funder: channel.funder.clone(),
-            channel_id,
-            score,
-            weight: channel.paid,
-        });
+        if score < THRESHOLD_SCORE {
+            book.harmed_weight = book
+                .harmed_weight
+                .checked_add(channel.paid)
+                .ok_or(BondError::Overflow)?;
+            book.harmed_count = book
+                .harmed_count
+                .checked_add(1)
+                .ok_or(BondError::Overflow)?;
+        }
         save_book(&env, &provider, epoch, &book);
-        env.storage().persistent().set(&akey, &true);
+        env.storage().persistent().set(
+            &akey,
+            &AttestEntry {
+                provider: provider.clone(),
+                funder: channel.funder.clone(),
+                channel_id,
+                epoch,
+                score,
+                weight: channel.paid,
+                paid_out: false,
+            },
+        );
         env.storage()
             .persistent()
             .extend_ttl(&akey, TTL_THRESHOLD, TTL_EXTEND_TO);
@@ -426,9 +498,9 @@ impl BondContract {
     }
 
     /// Permissionless. Once an epoch has ended, if its spend-weighted average
-    /// is below the threshold, slash `QUALITY_SLASH_BPS` of the provider's free
-    /// bond (capped at what is free) and pay the buyers who scored below the
-    /// threshold pro rata by weight. Returns the amount actually paid out.
+    /// is below the threshold, take `QUALITY_SLASH_BPS` of the provider's bond
+    /// (capped at what is free and at what the unhappy buyers paid) and hold it
+    /// for those buyers to claim. Returns the amount slashed.
     pub fn revoke_stake(env: Env, provider: Address, epoch: u64) -> Result<i128, BondError> {
         if epoch >= epoch_at(env.ledger().timestamp()) {
             return Err(BondError::EpochNotEnded);
@@ -445,16 +517,6 @@ impl BondContract {
             return Err(BondError::ThresholdNotBreached);
         }
 
-        // Total weight of the buyers who were actually harmed.
-        let mut harmed_weight: i128 = 0;
-        for e in book.entries.iter() {
-            if e.score < THRESHOLD_SCORE {
-                harmed_weight = harmed_weight
-                    .checked_add(e.weight)
-                    .ok_or(BondError::Overflow)?;
-            }
-        }
-
         let mut acc = load_account(&env, &provider);
         let free = free_of(&acc)?;
         let wanted = acc
@@ -464,36 +526,14 @@ impl BondContract {
             / BPS;
         // Never pay out more than the unhappy buyers paid the provider, otherwise
         // a dust payment plus a bad score would be a profitable way to drain a bond.
-        let slash = wanted.min(free).min(harmed_weight);
+        let slash = wanted.min(free).min(book.harmed_weight);
         if slash <= 0 {
             return Err(BondError::InsufficientBond);
         }
 
-        let tok = token::Client::new(&env, &token_addr(&env)?);
-        let me = env.current_contract_address();
-        let mut paid_total: i128 = 0;
-        let mut payees: u32 = 0;
-        for e in book.entries.iter() {
-            if e.score >= THRESHOLD_SCORE {
-                continue;
-            }
-            let share = slash
-                .checked_mul(e.weight)
-                .ok_or(BondError::Overflow)?
-                / harmed_weight;
-            if share > 0 {
-                tok.transfer(&me, &e.funder, &share);
-                paid_total = paid_total.checked_add(share).ok_or(BondError::Overflow)?;
-                payees += 1;
-            }
-        }
-
-        // Rounding dust (slash - paid_total) stays in the bond.
-        acc.total = acc
-            .total
-            .checked_sub(paid_total)
-            .ok_or(BondError::Overflow)?;
+        acc.total = acc.total.checked_sub(slash).ok_or(BondError::Overflow)?;
         save_account(&env, &provider, &acc);
+        book.slash = slash;
         book.slashed = true;
         let avg = avg_floor(&book);
         save_book(&env, &provider, epoch, &book);
@@ -502,11 +542,54 @@ impl BondContract {
             provider,
             epoch,
             average_score: avg,
-            slashed: paid_total,
-            payees,
+            slashed: slash,
+            payees: book.harmed_count,
         }
         .publish(&env);
-        Ok(paid_total)
+        Ok(slash)
+    }
+
+    /// Permissionless. Pays a harmed buyer its share of a slashed epoch:
+    /// `slash * weight / harmed_weight`, to the channel's funder. Once per channel.
+    pub fn claim_quality_payout(env: Env, channel_id: u64) -> Result<i128, BondError> {
+        let akey = DataKey::Attested(channel_id);
+        let mut entry: AttestEntry = env
+            .storage()
+            .persistent()
+            .get(&akey)
+            .ok_or(BondError::NotAttested)?;
+        if entry.score >= THRESHOLD_SCORE {
+            return Err(BondError::NotHarmed);
+        }
+        if entry.paid_out {
+            return Err(BondError::AlreadyPaid);
+        }
+        let book = load_book(&env, &entry.provider, entry.epoch);
+        if !book.slashed || book.harmed_weight <= 0 {
+            return Err(BondError::NotSlashed);
+        }
+        let share = book
+            .slash
+            .checked_mul(entry.weight)
+            .ok_or(BondError::Overflow)?
+            / book.harmed_weight;
+        entry.paid_out = true;
+        env.storage().persistent().set(&akey, &entry);
+        if share > 0 {
+            token::Client::new(&env, &token_addr(&env)?).transfer(
+                &env.current_contract_address(),
+                &entry.funder,
+                &share,
+            );
+        }
+        QualityPayout {
+            provider: entry.provider,
+            channel_id,
+            funder: entry.funder,
+            amount: share,
+        }
+        .publish(&env);
+        Ok(share)
     }
 
     /// Forward contract only: earmark `amount` of the provider's free bond.
@@ -574,13 +657,16 @@ impl BondContract {
         Ok(())
     }
 
-    /// Forward contract only: pay `slash_bps` of the locked stake to `buyer`;
-    /// the rest becomes free again. Returns the amount paid to the buyer.
+    /// Forward contract only: take `slash_bps` of the locked stake from the
+    /// provider. The buyer receives it up to `buyer_cap` (what the buyer paid
+    /// through the forward's channel); anything above that is burned. The rest
+    /// of the stake becomes free again. Returns the amount paid to the buyer.
     pub fn slash_forward(
         env: Env,
         forward_id: u64,
         buyer: Address,
         slash_bps: i128,
+        buyer_cap: i128,
     ) -> Result<i128, BondError> {
         require_forward(&env)?;
         if !(0..=BPS).contains(&slash_bps) {
@@ -592,14 +678,16 @@ impl BondContract {
             .persistent()
             .get(&lkey)
             .ok_or(BondError::NoLock)?;
-        let to_buyer = lock
+        let slashed = lock
             .amount
             .checked_mul(slash_bps)
             .ok_or(BondError::Overflow)?
             / BPS;
+        let to_buyer = slashed.min(buyer_cap.max(0));
+        let burned = slashed.checked_sub(to_buyer).ok_or(BondError::Overflow)?;
         let kept = lock
             .amount
-            .checked_sub(to_buyer)
+            .checked_sub(slashed)
             .ok_or(BondError::Overflow)?;
 
         let mut acc = load_account(&env, &lock.provider);
@@ -607,9 +695,14 @@ impl BondContract {
             .locked
             .checked_sub(lock.amount)
             .ok_or(BondError::Overflow)?;
-        acc.total = acc.total.checked_sub(to_buyer).ok_or(BondError::Overflow)?;
+        acc.total = acc.total.checked_sub(slashed).ok_or(BondError::Overflow)?;
         save_account(&env, &lock.provider, &acc);
         env.storage().persistent().remove(&lkey);
+        if burned > 0 {
+            let total: i128 = env.storage().instance().get(&DataKey::Burned).unwrap_or(0);
+            let total = total.checked_add(burned).ok_or(BondError::Overflow)?;
+            env.storage().instance().set(&DataKey::Burned, &total);
+        }
 
         if to_buyer > 0 {
             token::Client::new(&env, &token_addr(&env)?).transfer(
@@ -622,6 +715,7 @@ impl BondContract {
             forward_id,
             provider: lock.provider,
             to_buyer,
+            burned,
             returned_to_provider: kept,
         }
         .publish(&env);
@@ -645,11 +739,25 @@ impl BondContract {
     pub fn epoch_summary(env: Env, provider: Address, epoch: u64) -> EpochSummary {
         let book = load_book(&env, &provider, epoch);
         EpochSummary {
-            count: book.entries.len(),
+            count: book.count,
             weight_sum: book.weight_sum,
             average_score: avg_floor(&book),
+            harmed_weight: book.harmed_weight,
+            slashed_amount: book.slash,
             slashed: book.slashed,
         }
+    }
+
+    pub fn get_attestation(env: Env, channel_id: u64) -> Result<AttestEntry, BondError> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Attested(channel_id))
+            .ok_or(BondError::NotAttested)
+    }
+
+    /// Total forward stake burned so far (slashed beyond what buyers had paid).
+    pub fn burned(env: Env) -> i128 {
+        env.storage().instance().get(&DataKey::Burned).unwrap_or(0)
     }
 
     pub fn get_lock(env: Env, forward_id: u64) -> Result<LockEntry, BondError> {

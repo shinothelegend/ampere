@@ -78,5 +78,11 @@ pub trait ChannelInterface {
 pub trait BondInterface {
     fn lock_for_forward(env: Env, provider: Address, forward_id: u64, amount: i128);
     fn release_forward(env: Env, forward_id: u64);
-    fn slash_forward(env: Env, forward_id: u64, buyer: Address, slash_bps: i128) -> i128;
+    fn slash_forward(
+        env: Env,
+        forward_id: u64,
+        buyer: Address,
+        slash_bps: i128,
+        buyer_cap: i128,
+    ) -> i128;
 }
