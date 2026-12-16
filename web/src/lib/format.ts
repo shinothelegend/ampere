@@ -29,7 +29,7 @@ export const tokens = (n: string | number | bigint) => BigInt(n).toLocaleString(
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 export function duration(secs: number): string {
-  if (secs <= 0) return "ended";
+  if (secs <= 0) return "Ended";
   const d = Math.floor(secs / 86400), h = Math.floor((secs % 86400) / 3600), m = Math.floor((secs % 3600) / 60), s = secs % 60;
   if (d) return `${d}d ${h}h`;
   if (h) return `${h}h ${String(m).padStart(2, "0")}m`;

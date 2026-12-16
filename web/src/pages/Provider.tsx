@@ -8,7 +8,7 @@ import { describe } from "../lib/events";
 import { readContract, sAddr, sI128, sStr, sU64 } from "../lib/stellar";
 import { useWallet } from "../lib/wallet";
 
-const input = "num min-h-11 w-full min-w-0 rounded-md border border-line-strong bg-carbon-950 px-3 text-xs text-ink-100 placeholder:text-ink-500 focus:border-amber-500";
+const input = "num min-h-11 w-full min-w-0 rounded-md border border-line-strong bg-night-950 px-3 text-sm text-ink-100 placeholder:text-ink-500 focus:border-grape-500";
 
 export default function Provider() {
   const cfg = useConfig();
@@ -76,7 +76,7 @@ export default function Provider() {
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Choose a provider">
         {addresses.map((a) => (
           <button key={a} type="button" aria-pressed={a === address} onClick={() => setPicked(a)}
-            className={`num min-h-11 rounded-md border px-3 text-[11px] transition-colors ${a === address ? "border-amber-500 text-amber-300" : "border-line text-ink-500 hover:text-ink-300"}`}>
+            className={`min-h-11 rounded-full border px-5 text-xs font-semibold transition-colors ${a === address ? "border-grape-500 text-grape-300" : "border-line text-ink-500 hover:text-ink-300"}`}>
             {a === wallet.address ? "My account" : a === cfg.provider ? "Demo provider" : `${a.slice(0, 4)}…${a.slice(-4)}`}
           </button>
         ))}
@@ -102,18 +102,17 @@ export default function Provider() {
             {forwards.data === null ? (
               <div className="space-y-2 p-4"><Skeleton className="h-10" /><Skeleton className="h-10" /></div>
             ) : listings.length === 0 ? (
-              <Empty title="Nothing listed">{isMe ? "Post bond, then list your first forward with the form on this page." : "This provider has not listed any forwards."}</Empty>
+              <Empty title="Nothing listed" art="shield">{isMe ? "Post bond, then list your first forward with the form on this page." : "This provider has not listed any forwards."}</Empty>
             ) : (
               <ul className="divide-y divide-line">
                 {listings.map((f) => (
                   <li key={f.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
-                    <span className="num w-8 text-xs text-ink-500">#{f.id}</span>
-                    <span className="num min-w-0 basis-2/3 truncate text-xs sm:flex-1 sm:basis-0">{f.modelId}</span>
+                    <span className="min-w-0 basis-2/3 truncate text-xs font-semibold first-letter:uppercase sm:flex-1 sm:basis-0">{f.modelId}</span>
                     <span className="num text-xs">{tokens(f.tokensDelivered)} / {tokens(f.tokensCommitted)}</span>
-                    <span className="num text-xs text-amber-300">{usdc(f.strikePerMillion)} /1M</span>
+                    <span className="num text-xs text-grape-300">{usdc(f.strikePerMillion)} /1M</span>
                     <StatusBadge status={f.status} />
                     {isMe && f.status === "Listed" && (
-                      <Button variant="ghost" className="!text-xs" disabled={!!busy} onClick={() => void act(`Cancelling #${f.id}`, () => wallet.call(cfg.contracts.forward, "cancel_forward", [sU64(f.id)]))}>Cancel</Button>
+                      <Button variant="ghost" className="!text-xs" disabled={!!busy} onClick={() => void act(`Cancelling forward ${f.id}`, () => wallet.call(cfg.contracts.forward, "cancel_forward", [sU64(f.id)]))}>Cancel</Button>
                     )}
                   </li>
                 ))}
@@ -125,7 +124,7 @@ export default function Provider() {
             <Panel>
               <div className="flex items-center justify-between border-b border-line px-4 py-3">
                 <Label>Buyer scores</Label>
-                {stats && stats.attestations.count > 0 && <span className="num text-xs">today {stats.attestations.averageScore}/100</span>}
+                {stats && stats.attestations.count > 0 && <span className="num text-xs">Today {stats.attestations.averageScore}/100</span>}
               </div>
               {scores.length === 0 ? (
                 <p className="px-4 py-8 text-center text-sm text-ink-500">No buyer has scored this provider recently.</p>
@@ -144,7 +143,7 @@ export default function Provider() {
               ) : (
                 <ul className="divide-y divide-line">
                   {slashes.slice(0, 12).map((e) => (
-                    <li key={e.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"><span className="num text-slash-500">{describe(e)}</span><TxLink hash={e.tx}>{ago(e.at)}</TxLink></li>
+                    <li key={e.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"><span className="num text-orchid-500">{describe(e)}</span><TxLink hash={e.tx}>{ago(e.at)}</TxLink></li>
                   ))}
                 </ul>
               )}
@@ -152,21 +151,20 @@ export default function Provider() {
           </div>
 
           <Panel>
-            <div className="border-b border-line px-4 py-3"><Label>Leaderboard · by tokens proven on-chain</Label></div>
+            <div className="border-b border-line px-4 py-3"><Label>Leaderboard by tokens proven on-chain</Label></div>
             {providers.data === null ? (
               providers.error ? <div className="p-4"><ErrorNote>{providers.error}</ErrorNote></div> : <div className="p-4"><Skeleton className="h-10" /></div>
             ) : (
-              <ol className="divide-y divide-line">
+              <ul className="divide-y divide-line">
                 {[...providers.data].sort((a, b) => (BigInt(a.tokensDelivered) < BigInt(b.tokensDelivered) ? 1 : -1)).map((p, i) => (
-                  <motion.li key={p.address} layout className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3">
-                    <span className="num w-6 text-xs text-ink-500">{i + 1}</span>
+                  <motion.li key={p.address} layout initial={{ opacity: 0, x: -18 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true }} transition={{ duration: 0.5, delay: Math.min(i, 8) * 0.07 }} className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3">
                     <span className="min-w-0 flex-1"><AddressLink address={p.address} /></span>
                     <span className="num text-xs">{tokens(p.tokensDelivered)} tokens</span>
-                    <span className="num text-xs text-ok-500">{p.settled} settled</span>
-                    <span className="num text-xs text-slash-500">{p.slashed} slashed</span>
+                    <span className="num text-xs text-lilac-500">{p.settled} settled</span>
+                    <span className="num text-xs text-orchid-500">{p.slashed} slashed</span>
                   </motion.li>
                 ))}
-              </ol>
+              </ul>
             )}
           </Panel>
         </div>
@@ -187,7 +185,7 @@ export default function Provider() {
                   <Label>List a forward</Label>
                   <div className="mt-3 space-y-3">
                     {([
-                      ["model", "Model", "llama-3.3-70b"],
+                      ["model", "Model", "Llama-3.3-70b"],
                       ["lots", "Lots of 1M tokens", "1"],
                       ["strike", "USDC per 1M tokens", "1.50"],
                       ["hours", "Deliver within, hours", "24"],
@@ -215,7 +213,7 @@ export default function Provider() {
             </Panel>
           )}
           {busy && (
-            <div role="status" className="flex items-center gap-2 text-xs text-ink-300"><span className="h-2 w-2 animate-pulse rounded-full bg-volt-500" />{busy}</div>
+            <div role="status" className="flex items-center gap-2 text-xs text-ink-300"><span className="h-2 w-2 animate-pulse rounded-full bg-lilac-500" />{busy}</div>
           )}
           {error && <ErrorNote>{error}</ErrorNote>}
           {done && <p className="text-xs text-ink-300">Done. <TxLink hash={done}>View transaction</TxLink></p>}

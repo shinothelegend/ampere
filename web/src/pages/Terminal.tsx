@@ -255,7 +255,7 @@ export default function Terminal() {
 
       {!wallet.address ? (
         <Panel>
-          <Empty title="No wallet connected">
+          <Empty title="No wallet connected" art="bolt">
             You need a testnet account to open a payment channel. A demo account takes about 20 seconds.
             <div className="mt-5 flex flex-wrap justify-center gap-3">
               <Button disabled={!!wallet.busy} onClick={() => void wallet.connectDemo()}>{wallet.busy ?? "Use a demo account"}</Button>
@@ -266,11 +266,11 @@ export default function Terminal() {
         </Panel>
       ) : !channel ? (
         <Panel>
-          <Empty title="Open your first channel">
+          <Empty title="Open your first channel" art="coins">
             Deposit 1 demo USDC into a payment channel with the provider and pay as you go, or buy a forward and draw tokens at its strike.
             <div className="mt-5 flex flex-wrap justify-center gap-3">
               <Button disabled={!!busy} onClick={() => void openSpot()}>{busy ?? "Open a 1 USDC channel"}</Button>
-              <Link to="/market" className="inline-flex min-h-11 items-center rounded-md border border-line-strong px-4 text-sm font-semibold hover:border-amber-500 hover:text-amber-300">Buy a forward instead</Link>
+              <Link to="/market" className="inline-flex min-h-11 items-center rounded-full border border-line-strong bg-night-900/60 px-5 text-sm font-semibold hover:border-grape-400">Buy a forward instead</Link>
             </div>
             {error && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
           </Empty>
@@ -279,37 +279,37 @@ export default function Terminal() {
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="min-w-0 space-y-4">
             <Panel className="grid grid-cols-2 gap-x-4 gap-y-5 p-4 sm:grid-cols-4 sm:p-5">
-              <Stat label="Tokens / sec" value={perSec.toLocaleString("en-US")} live={running} />
-              <Stat label="USDC / sec" value={usdcFixed(usdcPerSec)} live={running} />
+              <Stat label="Tokens per second" value={perSec.toLocaleString("en-US")} live={running} />
+              <Stat label="USDC per second" value={usdcFixed(usdcPerSec)} live={running} />
               <Stat label="Spent this run" value={usdcFixed(meter.spent)} live={meter.spent > 0n} />
-              <Stat label="Nonce" value={channel.state?.nonce ?? "0"} live={running} />
+              <Stat label="Signatures" value={meter.signatures.toLocaleString("en-US")} live={running} />
             </Panel>
 
             <Panel>
               <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
                 <Label>{cfg.model.label}</Label>
-                <span className="num flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-ink-500">
-                  <span className={`h-2 w-2 rounded-full ${running ? "animate-pulse bg-volt-500" : "bg-carbon-600"}`} />
-                  {running ? "streaming" : "idle"}
+                <span className="flex items-center gap-2 text-xs font-semibold text-ink-500">
+                  <span className={`h-2 w-2 rounded-full ${running ? "animate-pulse bg-lilac-500" : "bg-night-600"}`} />
+                  {running ? "Streaming" : "Idle"}
                 </span>
               </div>
-              <div ref={scroller} className="h-64 overflow-y-auto whitespace-pre-wrap p-4 text-[15px] leading-7 sm:h-80 sm:p-5" aria-live="polite">
+              <div ref={scroller} className="h-64 overflow-y-auto whitespace-pre-wrap p-4 text-base leading-7 sm:h-80 sm:p-5" aria-live="polite">
                 {shown || <span className="text-ink-500">The response will stream here.</span>}
-                {(running || shown.length < output.length) && <span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 bg-volt-500" />}
+                {(running || shown.length < output.length) && <span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 bg-lilac-500" />}
               </div>
               {refused && (
-                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mx-4 mb-4 rounded-md border border-slash-500/40 bg-slash-900 p-3">
-                  <Label>Provider refused to continue · HTTP 402</Label>
-                  <p className="num mt-2 text-xs text-ink-100 [overflow-wrap:anywhere]">{refused}</p>
+                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mx-4 mb-4 rounded-md border border-orchid-500/40 bg-orchid-900 p-3">
+                  <Label>Provider refused to continue</Label>
+                  <p className="mt-2 text-xs text-ink-100 first-letter:uppercase [overflow-wrap:anywhere]">{refused}</p>
                 </motion.div>
               )}
               <div className="border-t border-line p-3 sm:p-4">
                 <label htmlFor="prompt" className="sr-only">Prompt</label>
                 <textarea id="prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={2} maxLength={2000} disabled={running}
-                  className="w-full resize-none rounded-md border border-line-strong bg-carbon-950 p-3 text-base text-ink-100 placeholder:text-ink-500 focus:border-amber-500 disabled:text-ink-500" placeholder="Ask something" />
+                  className="w-full resize-none rounded-md border border-line-strong bg-night-950 p-3 text-base text-ink-100 placeholder:text-ink-500 focus:border-grape-500 disabled:text-ink-500" placeholder="Ask something" />
                 <div className="mt-1 flex flex-wrap gap-x-4">
                   {examples.map((x) => (
-                    <button key={x} type="button" disabled={running} onClick={() => setPrompt(x)} className="min-h-11 text-left text-xs text-ink-500 hover:text-amber-300 disabled:hover:text-ink-500">{x}</button>
+                    <button key={x} type="button" disabled={running} onClick={() => setPrompt(x)} className="min-h-11 text-left text-xs text-ink-500 hover:text-grape-300 disabled:hover:text-ink-500">{x}</button>
                   ))}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -324,7 +324,7 @@ export default function Terminal() {
                 </div>
                 {forward && !running && (
                   <div className="mt-4 rounded-md border border-line p-3">
-                    <Label>Bulk delivery · simulated workload</Label>
+                    <Label>Bulk delivery (simulated workload)</Label>
                     <p className="mt-2 text-xs text-ink-300">A lot is a million tokens. Draw it down in ten signed blocks to see a full delivery, or take 40% and let the provider miss its date.</p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button variant="ghost" disabled={!open || !!busy} onClick={() => void run("part")}>Draw 40%</Button>
@@ -337,8 +337,8 @@ export default function Terminal() {
 
             {error && <ErrorNote>{error}</ErrorNote>}
             {outstanding !== null && (
-              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/50 bg-carbon-900 p-3 text-sm">
-                <span>The provider has served tokens on this channel that are not signed for yet. Sign for a total of <span className="num text-xs text-amber-300">{usdcFixed(outstanding)} USDC</span> to keep going.</span>
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-grape-500/50 bg-night-900 p-3 text-sm">
+                <span>The provider has served tokens on this channel that are not signed for yet. Sign for a total of <span className="num text-xs text-grape-300">{usdcFixed(outstanding)} USDC</span> to keep going.</span>
                 <Button onClick={() => void payOutstanding()}>Sign for it</Button>
               </div>
             )}
@@ -346,19 +346,18 @@ export default function Terminal() {
             <Panel>
               <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
                 <Label>Signed channel states</Label>
-                <Label>{meter.signatures ? `${meter.signatures} this run` : "off-chain"}</Label>
+                <Label>{meter.signatures ? `${meter.signatures} this run` : "Off-chain"}</Label>
               </div>
               {log.length === 0 ? (
-                <p className="px-4 py-6 text-sm text-ink-500">Each chunk you pay for adds a line here: the new total, its nonce and the ed25519 signature.</p>
+                <p className="px-4 py-6 text-sm text-ink-500">Each chunk you pay for adds a line here: the new total and the ed25519 signature.</p>
               ) : (
                 <ul className="max-h-56 divide-y divide-line overflow-y-auto">
                   <AnimatePresence initial={false}>
                     {log.map((s) => (
-                      <motion.li key={s.nonce} layout initial={{ opacity: 0, backgroundColor: "rgba(198,255,77,0.14)" }} animate={{ opacity: 1, backgroundColor: "rgba(198,255,77,0)" }} transition={{ duration: 0.8 }}
-                        className="num grid grid-cols-[3.5rem_auto_minmax(0,1fr)] items-baseline gap-3 px-4 py-2 text-[11px]">
-                        <span className="text-ink-500">#{s.nonce}</span>
+                      <motion.li key={s.nonce} layout initial={{ opacity: 0, backgroundColor: "rgba(192,132,252,0.28)" }} animate={{ opacity: 1, backgroundColor: "rgba(192,132,252,0)" }} transition={{ duration: 0.8 }}
+                        className="num grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-4 px-4 py-2 text-xs">
                         <span className="text-ink-100">{usdcFixed(BigInt(s.spent))}</span>
-                        <span className="truncate text-right text-ink-500">{s.sig}</span>
+                        <span className="truncate text-right uppercase text-ink-500">{s.sig}</span>
                       </motion.li>
                     ))}
                   </AnimatePresence>
@@ -371,9 +370,9 @@ export default function Terminal() {
             <Panel className="p-4">
               <label htmlFor="channel" className="block"><Label>Payment channel</Label></label>
               <select id="channel" value={channel.id} disabled={running || !!busy} onChange={(e) => setParams({ channel: e.target.value })}
-                className="num mt-2 min-h-11 w-full rounded-md border border-line-strong bg-carbon-950 px-3 text-xs">
+                className="num mt-2 min-h-11 w-full rounded-md border border-line-strong bg-night-950 px-3 text-sm">
                 {mine.map((c) => (
-                  <option key={c.id} value={c.id}>#{c.id} · {c.kind === "forward" ? `forward #${c.forwardId}` : "pay as you go"}</option>
+                  <option key={c.id} value={c.id}>{c.kind === "forward" ? `Forward ${c.forwardId}, channel ${c.id}` : `Pay as you go, channel ${c.id}`}</option>
                 ))}
               </select>
               <dl className="mt-4 space-y-3 text-sm">
@@ -408,11 +407,11 @@ export default function Terminal() {
               </Button>
               {busy && (
                 <div role="status" className="mt-3 flex items-center gap-2 text-xs text-ink-300">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-volt-500" />{busy}
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-lilac-500" />{busy}
                 </div>
               )}
               {claim && (
-                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-3 space-y-2 rounded-md border border-ok-500/40 p-3 text-xs">
+                <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-3 space-y-2 rounded-md border border-lilac-500/40 p-3 text-xs">
                   <div className="flex justify-between gap-2"><span className="text-ink-300">Paid {usdc(claim.paid)} USDC</span><TxLink hash={claim.claimTx} /></div>
                   {claim.receiptTx && (
                     <div className="flex justify-between gap-2"><span className="text-ink-300">{fmtTokens(claim.tokensDelivered ?? 0)} tokens proven</span><TxLink hash={claim.receiptTx} /></div>
@@ -440,10 +439,10 @@ export default function Terminal() {
 
             {forward && (
               <Panel className="p-4">
-                <div className="flex items-center justify-between"><Label>Forward #{forward.id}</Label><StatusBadge status={forward.status} /></div>
+                <div className="flex items-center justify-between"><Label>Forward {forward.id}</Label><StatusBadge status={forward.status} /></div>
                 <div className="num mt-3 text-sm">{fmtTokens(forward.tokensDelivered)} <span className="text-ink-500">/ {fmtTokens(forward.tokensCommitted)} tokens proven</span></div>
-                <div className="mt-2 h-2 overflow-hidden rounded-sm bg-carbon-800">
-                  <motion.div className="h-full bg-volt-500" animate={{ width: `${Number((BigInt(forward.tokensDelivered) * 1000n) / BigInt(forward.tokensCommitted)) / 10}%` }} />
+                <div className="mt-2 h-2 overflow-hidden rounded-sm bg-night-800">
+                  <motion.div className="h-full bg-lilac-500" animate={{ width: `${Number((BigInt(forward.tokensDelivered) * 1000n) / BigInt(forward.tokensCommitted)) / 10}%` }} />
                 </div>
                 <dl className="mt-4 space-y-2 text-sm">
                   <div className="flex justify-between"><dt className="text-ink-500">Stake at risk</dt><dd className="num text-xs">{usdc(forward.stake)} USDC</dd></div>

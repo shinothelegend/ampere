@@ -19,7 +19,7 @@ export default function Explorer() {
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter by contract">
         {filters.map((f) => (
           <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}
-            className={`min-h-11 rounded-md border px-4 text-sm capitalize transition-colors ${filter === f ? "border-amber-500 text-amber-300" : "border-line text-ink-500 hover:text-ink-300"}`}>
+            className={`min-h-11 rounded-full border px-5 text-sm font-semibold capitalize transition-colors ${filter === f ? "btn-grape border-transparent" : "border-line text-ink-300 hover:border-grape-400"}`}>
             {f}
           </button>
         ))}
@@ -32,14 +32,14 @@ export default function Explorer() {
           <Empty title="No events">Nothing from {filter === "all" ? "these contracts" : `the ${filter} contract`} in the RPC's event window yet.</Empty>
         ) : (
           <ul className="divide-y divide-line">
-            <AnimatePresence initial={false}>
-              {rows.map((e) => (
-                <motion.li key={e.id} layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[5rem_13rem_minmax(0,1fr)_6rem_6rem] md:items-baseline">
-                  <span className="num hidden text-[10px] uppercase tracking-wider text-ink-500 md:block">{e.contract}</span>
-                  <span className={`num text-[11px] uppercase tracking-wider ${e.type.includes("slash") ? "text-slash-500" : "text-ink-100"}`}>{e.type.replace(/_/g, " ")}</span>
+            <AnimatePresence mode="popLayout">
+              {rows.map((e, i) => (
+                <motion.li key={`${filter}-${e.id}`} layout="position" initial={{ opacity: 0, x: -18 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.45, delay: Math.min(i, 12) * 0.045 }}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[5.5rem_13rem_minmax(0,1fr)_5.5rem_7rem] md:items-baseline">
+                  <span className="hidden text-xs font-semibold capitalize text-ink-500 md:block">{e.contract}</span>
+                  <span className={`text-xs font-bold first-letter:uppercase ${e.type.includes("slash") ? "text-orchid-500" : "text-ink-100"}`}>{e.type.replace(/_/g, " ")}</span>
                   <span className="num order-last col-span-2 text-xs text-ink-300 md:order-none md:col-span-1">{describe(e)}</span>
-                  <span className="num hidden text-right text-[11px] text-ink-500 md:block">{ago(e.at)}</span>
+                  <span className="num hidden text-right text-xs text-ink-500 md:block">{ago(e.at)}</span>
                   <span className="text-right"><TxLink hash={e.tx} /></span>
                 </motion.li>
               ))}
