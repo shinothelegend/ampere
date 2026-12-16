@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm --prefix indexer ci && npm --prefix web ci",
+  "buildCommand": "npm --prefix indexer run build && npm --prefix web run build",
+  "outputDirectory": "web/dist",
+  "functions": {
+    "api/index.mjs": { "includeFiles": "indexer/{dist,data}/**", "maxDuration": 60 }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}
