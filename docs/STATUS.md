@@ -7,6 +7,7 @@ Updated 2026-12-16. Hackathon deadline: **2026-12-29 12:00 UTC-8**.
 - **Contracts** (`contracts/`): 84 tests pass, clippy clean, deployed on testnet (`deployments/testnet.json`). Redeployed on Dec 16 after fixing a bond exploit (a dust payment plus a bad score could take 20% of a provider's bond; payout is now capped at what the unhappy buyers paid).
 - **Backend** (`indexer/`): provider API, event indexer, demo faucet. 16 unit tests, plus `src/e2e.ts` against live testnet. Fixed on Dec 16 before publishing: one signed state could pay for multiple streams (now metered per channel in `src/meter.ts`).
 - **Web app** (`web/`): Landing, Terminal, Market, Provider, Explorer. Checked in a browser at desktop and 390px.
+- **Testnet proof** (`docs/VERIFY.md`, `npm --prefix indexer run verify [-- --live]`): on Dec 16 every check passed. The network is testnet, the on-chain WASM of all three contracts is byte-identical to the local build, and a fresh friendbot account paid a stream that was read back from the chain. The contracts rejected forged, overdrawn and replayed claims.
 - **Full judge flow run in the browser on testnet**, both endings: delivered and settled; short, slashed, deposit reclaimed.
 - **Deploy config**: `vercel.json` + `api/index.mjs`. The function bundle was run locally; it has **not** been deployed to Vercel yet.
 - **README**, **DoraHacks text** (`docs/SUBMISSION.md`), **demo video** (`docs/demo/ampere-demo.mp4`, 2:56, recorded against testnet, captions, no voiceover).

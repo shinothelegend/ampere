@@ -19,6 +19,8 @@ Demo video: [`docs/demo/ampere-demo.mp4`](docs/demo/ampere-demo.mp4)
 
 Machine-readable, including WASM SHA-256s: [`deployments/testnet.json`](deployments/testnet.json). The web app and backend read their contract IDs from that file.
 
+**Check it yourself:** [`docs/VERIFY.md`](docs/VERIFY.md) shows how to confirm all of this on the public chain, by hand or with `npm --prefix indexer run verify` (add `-- --live` to pay a real stream as a brand-new account and read the result back from the contracts).
+
 The "USDC" is a test asset named `USDC`, issued by the Ampere issuer account and wrapped as a Stellar Asset Contract. **It is not Circle's USDC** and has no value.
 
 ## Try it in three minutes
@@ -117,6 +119,8 @@ A real model can replace the reference generator: set `LLM_API_KEY` (and optiona
 | Lints | `cd contracts && cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | Provider signature, session and metering checks | `npm --prefix indexer test` | 16 |
 | End to end against live testnet | `npm start`, then `cd indexer && npx tsx src/e2e.ts` | list, buy, stream, underpay refused, signature replay refused, claim, receipt |
+| Deployment is on testnet and matches this code | `npm --prefix indexer run verify` | network passphrase, WASM hashes equal the local build, demo USDC, recent events on Horizon |
+| A brand-new account pays a stream, checked on-chain | `npm start`, then `npm --prefix indexer run verify -- --live` | friendbot, trustline, faucet, open, stream, claim; balances and events read back; forged, overdrawn and replayed claims rejected by the contract |
 
 The browser flow above was also run end to end on testnet, both endings, and is what the demo video shows. `provider-agent/` contains the earlier command-line clients for the same flows.
 
