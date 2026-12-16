@@ -1,0 +1,19 @@
+{
+  "name": "ampere-provider-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scripted model provider and AI agent that drive real Ampere activity on Stellar testnet",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "demo": "tsx src/demo.ts"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}
