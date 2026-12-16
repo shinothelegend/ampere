@@ -2,11 +2,31 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Ampere is a market for AI inference on Stellar: streaming micropayments per token and staked token-credit forwards." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Ampere is a market for AI inference on Stellar: pay per token as it streams, and trade token-credit forwards backed by staked USDC." />
     <meta name="theme-color" content="#0e0220" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Ampere" />
+    <meta property="og:title" content="Ampere, the inference exchange on Stellar" />
+    <meta property="og:description" content="Every token has a price. Now it has a market. Per-token payment channels and staked token-credit forwards on Stellar testnet." />
+    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
     <title>Ampere · the inference exchange on Stellar</title>
+    <script>
+      // Apply the saved theme before the first paint, so there is no flash of the other one.
+      try {
+        if (localStorage.getItem("ampere-theme") === "light") {
+          document.documentElement.dataset.theme = "light";
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f4edff");
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

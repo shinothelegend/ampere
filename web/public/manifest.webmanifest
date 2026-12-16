@@ -1,0 +1,22 @@
+{
+  "name": "Ampere, the inference exchange",
+  "short_name": "Ampere",
+  "description": "Pay for AI inference per token on Stellar, and trade token-credit forwards backed by staked USDC.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e0220",
+  "theme_color": "#0e0220",
+  "categories": ["finance", "developer", "productivity"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Terminal", "url": "/terminal", "description": "Stream tokens and pay as they arrive" },
+    { "name": "Market", "url": "/market", "description": "Browse token-credit forwards" },
+    { "name": "Explorer", "url": "/explorer", "description": "Live contract events on testnet" }
+  ]
+}
