@@ -1,0 +1,11 @@
+[package]
+name = "integration"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Tests only. Imports the compiled WASM of channel, bond and forward, so run
+# `stellar contract build` first (see ../../README.md).
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+ed25519-dalek = "2"
