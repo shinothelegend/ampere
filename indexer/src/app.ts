@@ -13,7 +13,7 @@ export const app = new Hono().basePath("/api");
 app.use("*", cors());
 
 app.onError((err, c) => {
-  if (err instanceof ApiError) return c.json({ error: err.message }, err.status);
+  if (err instanceof ApiError) return c.json({ error: err.message, owed: err.owed }, err.status);
   console.error(err);
   return c.json({ error: err instanceof Error ? err.message : "unexpected error" }, 500);
 });

@@ -11,3 +11,7 @@ dist/
 .vercel/
 .claude/
 *.tsbuildinfo
+
+# runtime state of the provider
+indexer/data/owed.json
+*.json.tmp

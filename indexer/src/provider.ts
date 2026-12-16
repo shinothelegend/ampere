@@ -5,18 +5,38 @@
  * HMAC'd session token.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import {
   BOND, CHANNEL, FORWARD, LOT, USDC, commitmentHash, dep, invoke, keyFor, ledgerNow,
   read, sAddr, sBytes, sI128, sStr, sU64,
 } from "./chain.js";
 import { getForwards, invalidateForwards, readForward } from "./indexer.js";
+import { Meter, PaymentRequired, Superseded } from "./meter.js";
+
+const meter = new Meter(
+  CHANNEL,
+  join(process.env.VERCEL ? tmpdir() : join(dirname(fileURLToPath(import.meta.url)), "../data"), "owed.json"),
+);
+
+/** Run a meter check, turning its refusals into HTTP errors. */
+function metered<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (e) {
+    if (e instanceof PaymentRequired) throw new ApiError(e.message, 402, e.owed.toString());
+    if (e instanceof Superseded) throw new ApiError(e.message, 409);
+    throw e;
+  }
+}
 
 export const SPOT_PER_MILLION = (USDC * 5n) / 2n; // 2.5 USDC per 1M tokens for pay-as-you-go
 const CHUNK_TOKENS = 12;
 
 export class ApiError extends Error {
-  constructor(message: string, public status: 400 | 402 | 404 | 409 | 429 = 400) {
+  constructor(message: string, public status: 400 | 402 | 404 | 409 | 429 = 400, public owed?: string) {
     super(message);
   }
 }
@@ -161,24 +181,33 @@ export async function startInference(channelId: bigint, prompt: string, state: S
   const ch = await loadChannel(channelId);
   if (ch.status[0] !== "Open") throw new ApiError(`channel #${channelId} is ${ch.status[0].toLowerCase()}`, 409);
   if (Number(ch.deadline) <= (await ledgerNow())) throw new ApiError(`channel #${channelId} is past its deadline`, 409);
-  let base = ch.paid;
-  if (state) {
-    const v = verifyState(channelId, ch.commitment_key, state);
-    if (v.spent > base) base = v.spent;
-  }
+  if (!state) throw new ApiError("sign the channel's current total to start a run", 402, meter.owed(channelId.toString(), ch.paid).toString());
+  const { spent: signed } = verifyState(channelId, ch.commitment_key, state);
+  if (signed > ch.deposit) throw new ApiError("signed state exceeds the channel deposit", 402);
   const { price } = await priceFor(channelId);
   const id = randomBytes(9).toString("base64url");
+  const words = batch ? [] : await completionFor(id, prompt);
+
+  // No awaits from here to `serve`: the check and the new record must be atomic.
+  const ch_ = channelId.toString();
+  const base = metered(() => meter.open(ch_, ch.paid, signed));
+  const session: Session = { ch: ch_, price: price.toString(), base: base.toString(), served: 0, total: words.length, prompt, id, exp: Date.now() + 600_000 };
   if (batch) {
     const room = ((ch.deposit - base) * LOT) / price;
-    const total = Number(batch === "rest" ? room : (room * 2n) / 5n);
-    if (total < 1) throw new ApiError("the channel deposit is fully drawn", 402);
-    return nextChunk({ ch: channelId.toString(), price: price.toString(), base: base.toString(), served: 0, total, prompt: "", id, exp: Date.now() + 600_000, block: Math.ceil(total / 10) }, []);
-  }
-  const words = await completionFor(id, prompt);
-  if (base + costOf(BigInt(words.length), price) > ch.deposit) {
+    session.total = Number(batch === "rest" ? room : (room * 2n) / 5n);
+    if (session.total < 1) throw new ApiError("the channel deposit is fully drawn", 402);
+    session.prompt = "";
+    session.block = Math.ceil(session.total / 10);
+  } else if (base + costOf(BigInt(words.length), price) > ch.deposit) {
     throw new ApiError("the channel deposit cannot cover another completion", 402);
   }
-  return nextChunk({ ch: channelId.toString(), price: price.toString(), base: base.toString(), served: 0, total: words.length, prompt, id, exp: Date.now() + 600_000 }, words);
+  return serve(session, words);
+}
+
+function serve(s: Session, words: string[]): InferResponse {
+  const res = nextChunk(s, words);
+  meter.record(s.ch, BigInt(res.owed));
+  return res;
 }
 
 export async function continueInference(token: string, state: SignedState): Promise<InferResponse> {
@@ -187,9 +216,10 @@ export async function continueInference(token: string, state: SignedState): Prom
   const ch = await loadChannel(channelId);
   const owed = BigInt(s.base) + costOf(BigInt(s.served), BigInt(s.price));
   const v = verifyState(channelId, ch.commitment_key, state);
-  if (v.spent < owed) throw new ApiError(`payment required: signed ${v.spent}, owed ${owed} stroops`, 402);
   if (v.spent > ch.deposit) throw new ApiError("signed state exceeds the channel deposit", 402);
-  return nextChunk(s, s.block ? [] : await completionFor(s.id, s.prompt));
+  const words = s.block ? [] : await completionFor(s.id, s.prompt);
+  metered(() => meter.resume(s.ch, ch.paid, owed, v.spent));
+  return serve(s, words);
 }
 
 function nextChunk(s: Session, words: string[]): InferResponse {
