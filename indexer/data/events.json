@@ -876,6 +876,312 @@
     "amount": "100000000",
     "total": "0"
    }
+  },
+  {
+   "id": "0026957525442179072-0000000000",
+   "ledger": 6276538,
+   "at": "2026-12-16T07:32:24Z",
+   "tx": "fce230d412721edde46360d37285df788ee965ac1e4191c5a4ecae8a8164ee71",
+   "contract": "bond",
+   "type": "stake_locked",
+   "topic": "8",
+   "data": {
+    "amount": "39600000",
+    "provider": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE"
+   }
+  },
+  {
+   "id": "0026957525442179072-0000000001",
+   "ledger": 6276538,
+   "at": "2026-12-16T07:32:24Z",
+   "tx": "fce230d412721edde46360d37285df788ee965ac1e4191c5a4ecae8a8164ee71",
+   "contract": "forward",
+   "type": "forward_listed",
+   "topic": "8",
+   "data": {
+    "delivery_epoch": "1797409934",
+    "model_id": "ampere-ref-70b",
+    "notional": "36000000",
+    "provider": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE",
+    "stake": "39600000",
+    "strike_per_million": "18000000",
+    "tokens_committed": "2000000"
+   }
+  },
+  {
+   "id": "0026957529737109504-0000000001",
+   "ledger": 6276539,
+   "at": "2026-12-16T07:32:29Z",
+   "tx": "fb380ba913796db68516558ace3c62244e598e1a6b1b3ee5cd9d6d8168378825",
+   "contract": "channel",
+   "type": "channel_opened",
+   "topic": "8",
+   "data": {
+    "deadline": "1797409934",
+    "deposit": "36000000",
+    "funder": "GB5ASGTDKVSKPNSORGWY3BGLRV44OKGMQDND7JW3YWB5EEJJUCNWFQBH",
+    "recipient": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE"
+   }
+  },
+  {
+   "id": "0026957529737109504-0000000002",
+   "ledger": 6276539,
+   "at": "2026-12-16T07:32:29Z",
+   "tx": "fb380ba913796db68516558ace3c62244e598e1a6b1b3ee5cd9d6d8168378825",
+   "contract": "forward",
+   "type": "forward_sold",
+   "topic": "8",
+   "data": {
+    "buyer": "GB5ASGTDKVSKPNSORGWY3BGLRV44OKGMQDND7JW3YWB5EEJJUCNWFQBH",
+    "channel_id": "8",
+    "escrow": "36000000"
+   }
+  },
+  {
+   "id": "0026957542622064640-0000000001",
+   "ledger": 6276542,
+   "at": "2026-12-16T07:32:44Z",
+   "tx": "3c9a6a7a4a89074462528c6fe1d48248fcee673be670bac5678319aee43daa57",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "8",
+   "data": {
+    "epoch_ms": "1797406357202",
+    "nonce": "17",
+    "paid_now": "3654",
+    "spent": "3654",
+    "state_hash": "d222ea55af8d9e9ad8bff7c6362886746da5026188f688fa834e86c70716db18"
+   }
+  },
+  {
+   "id": "0026957546917015552-0000000000",
+   "ledger": 6276543,
+   "at": "2026-12-16T07:32:49Z",
+   "tx": "3245110ff3238a76dbe26fe5eabdc3b48874517fd0806fedc06059e235bcd2d1",
+   "contract": "forward",
+   "type": "delivery_submitted",
+   "topic": "8",
+   "data": {
+    "channel_id": "8",
+    "spent": "3654",
+    "tokens_delivered": "203"
+   }
+  },
+  {
+   "id": "0026964204116295680-0000000001",
+   "ledger": 6278093,
+   "at": "2026-12-16T09:41:59Z",
+   "tx": "015d2f474bcdb31c073abbe51412c5fc1678259e6de4b527e73ef8cb3320963b",
+   "contract": "channel",
+   "type": "channel_opened",
+   "topic": "9",
+   "data": {
+    "deadline": "1797500514",
+    "deposit": "10000000",
+    "funder": "GBMTRDNSAS7UMBEJZG6MRAPAXP5B3EJIS7JUOQ2KJMCICUU2JQJSKHUA",
+    "recipient": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE"
+   }
+  },
+  {
+   "id": "0026964225591132160-0000000001",
+   "ledger": 6278098,
+   "at": "2026-12-16T09:42:24Z",
+   "tx": "28d3d5a59ea6bc9f95a46992344261bd9aa4e75204a156ecba0bb32accac4d9f",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "9",
+   "data": {
+    "epoch_ms": "1797414134282",
+    "nonce": "18",
+    "paid_now": "5075",
+    "spent": "5075",
+    "state_hash": "3b6b6c1ac92da953229f15376ccc843743a2e8d4abbd001d5e16a8f52896a5a9"
+   }
+  },
+  {
+   "id": "0026969628660064256-0000000001",
+   "ledger": 6279356,
+   "at": "2026-12-16T11:27:14Z",
+   "tx": "b7a286b431d58818332b99df7e4582bcebced6f0fdda9000454b9ef1ef400bb4",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "9",
+   "data": {
+    "epoch_ms": "1797420427595",
+    "nonce": "35",
+    "paid_now": "5075",
+    "spent": "10150",
+    "state_hash": "4e37a3c2e533b91f67c8e00969e50d64f585e8cc4338177e3940d9337394c1b8"
+   }
+  },
+  {
+   "id": "0026971694539276288-0000000001",
+   "ledger": 6279837,
+   "at": "2026-12-16T12:07:19Z",
+   "tx": "9e547bc72c3ae77782d1027e215ee91692c968a98042b17d5d790e9e5761e4b7",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "9",
+   "data": {
+    "epoch_ms": "1797422836246",
+    "nonce": "52",
+    "paid_now": "5075",
+    "spent": "15225",
+    "state_hash": "33b41963c935bbf3b29ea76d637a2c0c60dc313446dbbff930b41353b91305a6"
+   }
+  },
+  {
+   "id": "0026974473383120896-0000000001",
+   "ledger": 6280484,
+   "at": "2026-12-16T13:01:14Z",
+   "tx": "484f4d162e6b2cb0c084c66c3e435d42031ab9e20b4d9359066f6f601155e47b",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "9",
+   "data": {
+    "epoch_ms": "1797426072023",
+    "nonce": "69",
+    "paid_now": "5075",
+    "spent": "20300",
+    "state_hash": "2577cc4e6f4da47c3f3bc38525bc6d665bcf3e77e1206a977b0090574ebbbad1"
+   }
+  },
+  {
+   "id": "0026974804095590400-0000000001",
+   "ledger": 6280561,
+   "at": "2026-12-16T13:07:39Z",
+   "tx": "a428a963b4abcb38c94bfbd3f788ed7e8ee28487fe99abe5a3a2be9de52adbdb",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "9",
+   "data": {
+    "epoch_ms": "1797426455267",
+    "nonce": "86",
+    "paid_now": "5075",
+    "spent": "25375",
+    "state_hash": "d79390b167b5480def4c9233551aebe9a32918bb5dcfe05c61cf8e51ee1c2e34"
+   }
+  },
+  {
+   "id": "0026979485609943040-0000000001",
+   "ledger": 6281651,
+   "at": "2026-12-16T14:38:29Z",
+   "tx": "9877322b91c4a2136ee3edbda8354ecc6c45415805835aa93419ba8732ba2af3",
+   "contract": "channel",
+   "type": "channel_opened",
+   "topic": "10",
+   "data": {
+    "deadline": "1797435504",
+    "deposit": "10000000",
+    "funder": "GBYSYSMITQNFPRSQKYZNMURZ2C2G23EN7FHY4ZEFTGFF7U6AI5DMLOBJ",
+    "recipient": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE"
+   }
+  },
+  {
+   "id": "0026979498494865408-0000000001",
+   "ledger": 6281654,
+   "at": "2026-12-16T14:38:44Z",
+   "tx": "2cd2c6b18c140d73779ae76fc53cad4476bf89cc68383e806870a36e2c6031c7",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "10",
+   "data": {
+    "epoch_ms": "1797431920726",
+    "nonce": "17",
+    "paid_now": "5075",
+    "spent": "5075",
+    "state_hash": "8f52ee32349719d8d69bcdb032d47513209001827eabfc469e779a2f0934e14c"
+   }
+  },
+  {
+   "id": "0026979541444579328-0000000000",
+   "ledger": 6281664,
+   "at": "2026-12-16T14:39:34Z",
+   "tx": "c9def94d19d2de5b91b03c2305b0c920ba77ad61148d0078f2379d15a7ad395e",
+   "contract": "bond",
+   "type": "stake_locked",
+   "topic": "9",
+   "data": {
+    "amount": "39600000",
+    "provider": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE"
+   }
+  },
+  {
+   "id": "0026979541444579328-0000000001",
+   "ledger": 6281664,
+   "at": "2026-12-16T14:39:34Z",
+   "tx": "c9def94d19d2de5b91b03c2305b0c920ba77ad61148d0078f2379d15a7ad395e",
+   "contract": "forward",
+   "type": "forward_listed",
+   "topic": "9",
+   "data": {
+    "delivery_epoch": "1797435564",
+    "model_id": "ampere-ref-70b",
+    "notional": "36000000",
+    "provider": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE",
+    "stake": "39600000",
+    "strike_per_million": "18000000",
+    "tokens_committed": "2000000"
+   }
+  },
+  {
+   "id": "0026979545739567104-0000000001",
+   "ledger": 6281665,
+   "at": "2026-12-16T14:39:39Z",
+   "tx": "1dd8b02dfec7d0822641eb800c53ca0f170a93a12ba3e0697925d2529d5c6820",
+   "contract": "channel",
+   "type": "channel_opened",
+   "topic": "11",
+   "data": {
+    "deadline": "1797435564",
+    "deposit": "36000000",
+    "funder": "GB5ASGTDKVSKPNSORGWY3BGLRV44OKGMQDND7JW3YWB5EEJJUCNWFQBH",
+    "recipient": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE"
+   }
+  },
+  {
+   "id": "0026979545739567104-0000000002",
+   "ledger": 6281665,
+   "at": "2026-12-16T14:39:39Z",
+   "tx": "1dd8b02dfec7d0822641eb800c53ca0f170a93a12ba3e0697925d2529d5c6820",
+   "contract": "forward",
+   "type": "forward_sold",
+   "topic": "9",
+   "data": {
+    "buyer": "GB5ASGTDKVSKPNSORGWY3BGLRV44OKGMQDND7JW3YWB5EEJJUCNWFQBH",
+    "channel_id": "11",
+    "escrow": "36000000"
+   }
+  },
+  {
+   "id": "0026979558624440320-0000000001",
+   "ledger": 6281668,
+   "at": "2026-12-16T14:39:54Z",
+   "tx": "3ccbc5535062b30bad0a96031de9a0feb3adab8faf18e6e9cb4e846daed6c207",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "11",
+   "data": {
+    "epoch_ms": "1797431988950",
+    "nonce": "17",
+    "paid_now": "3654",
+    "spent": "3654",
+    "state_hash": "b3e5d9361d2e01ccc7c5e8cca6b8970cf7d6754da8745e860340723b50659de8"
+   }
+  },
+  {
+   "id": "0026979562919350272-0000000000",
+   "ledger": 6281669,
+   "at": "2026-12-16T14:39:59Z",
+   "tx": "50fdda5cba2eb4d5767144ef82a4d7a8d39e4eb49fa01c6d7444bda22e72a325",
+   "contract": "forward",
+   "type": "delivery_submitted",
+   "topic": "9",
+   "data": {
+    "channel_id": "11",
+    "spent": "3654",
+    "tokens_delivered": "203"
+   }
   }
  ]
 }
