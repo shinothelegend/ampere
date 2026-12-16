@@ -36,7 +36,14 @@ fn setup<'a>() -> Fixture<'a> {
     let client = ChannelContractClient::new(&env, &contract_id);
     let token = TokenClient::new(&env, &token_addr);
     let key = SigningKey::from_bytes(&[7u8; 32]);
-    Fixture { env, client, token, funder, recipient, key }
+    Fixture {
+        env,
+        client,
+        token,
+        funder,
+        recipient,
+        key,
+    }
 }
 
 fn pubkey(f: &Fixture, key: &SigningKey) -> BytesN<32> {
@@ -157,7 +164,11 @@ fn replaying_the_same_state_fails() {
     f.client.claim(&id, &10_0000000, &1, &1000, &sig);
     let again = f.client.try_claim(&id, &10_0000000, &1, &1000, &sig);
     assert_eq!(again, Err(Ok(ChannelError::StaleNonce)));
-    assert_eq!(f.token.balance(&f.recipient), 10_0000000, "no double payment");
+    assert_eq!(
+        f.token.balance(&f.recipient),
+        10_0000000,
+        "no double payment"
+    );
 }
 
 #[test]
@@ -264,7 +275,9 @@ fn signature_for_another_channel_traps() {
 fn claim_after_deadline_fails() {
     let f = setup();
     let id = open(&f);
-    f.env.ledger().with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS + 1);
+    f.env
+        .ledger()
+        .with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS + 1);
     let sig = sign(&f, &f.key, id, 1_0000000, 1, 1);
     assert_eq!(
         f.client.try_claim(&id, &1_0000000, &1, &1, &sig),
@@ -276,7 +289,9 @@ fn claim_after_deadline_fails() {
 fn claim_at_exact_deadline_succeeds() {
     let f = setup();
     let id = open(&f);
-    f.env.ledger().with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS);
+    f.env
+        .ledger()
+        .with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS);
     claim(&f, id, 1_0000000, 1, 1);
 }
 
@@ -308,7 +323,9 @@ fn refund_before_deadline_fails() {
         f.client.try_timeout_refund(&id),
         Err(Ok(ChannelError::DeadlineNotReached))
     );
-    f.env.ledger().with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS);
+    f.env
+        .ledger()
+        .with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS);
     assert_eq!(
         f.client.try_timeout_refund(&id),
         Err(Ok(ChannelError::DeadlineNotReached)),
@@ -320,11 +337,16 @@ fn refund_before_deadline_fails() {
 fn refund_after_deadline_returns_full_deposit_once() {
     let f = setup();
     let id = open(&f);
-    f.env.ledger().with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS + 1);
+    f.env
+        .ledger()
+        .with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS + 1);
     assert_eq!(f.client.timeout_refund(&id), DEPOSIT);
     assert_eq!(f.token.balance(&f.funder), DEPOSIT * 10);
     assert_eq!(f.client.get_channel(&id).status, ChannelStatus::Refunded);
-    assert_eq!(f.client.try_timeout_refund(&id), Err(Ok(ChannelError::NotOpen)));
+    assert_eq!(
+        f.client.try_timeout_refund(&id),
+        Err(Ok(ChannelError::NotOpen))
+    );
 }
 
 #[test]
@@ -332,7 +354,9 @@ fn refund_after_partial_claim_returns_only_the_remainder() {
     let f = setup();
     let id = open(&f);
     claim(&f, id, 40_0000000, 1, 1);
-    f.env.ledger().with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS + 1);
+    f.env
+        .ledger()
+        .with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS + 1);
     assert_eq!(f.client.timeout_refund(&id), DEPOSIT - 40_0000000);
     assert_eq!(f.token.balance(&f.recipient), 40_0000000);
     assert_eq!(f.token.balance(&f.client.address), 0);
@@ -356,7 +380,10 @@ fn open_rejects_non_positive_amounts() {
 
 #[test]
 fn shared_error_code_matches_the_enum() {
-    assert_eq!(ChannelError::NoClaim as u32, ampere_shared::CHANNEL_ERR_NO_CLAIM);
+    assert_eq!(
+        ChannelError::NoClaim as u32,
+        ampere_shared::CHANNEL_ERR_NO_CLAIM
+    );
 }
 
 #[test]
@@ -372,7 +399,11 @@ fn open_validates_the_deadline() {
             &deadline,
         )
     };
-    assert_eq!(try_with(T0), Err(Ok(ChannelError::InvalidDeadline)), "now is not the future");
+    assert_eq!(
+        try_with(T0),
+        Err(Ok(ChannelError::InvalidDeadline)),
+        "now is not the future"
+    );
     assert_eq!(try_with(T0 - 1), Err(Ok(ChannelError::InvalidDeadline)));
     assert_eq!(
         try_with(T0 + MAX_CLAIM_WINDOW_SECS + 1),
@@ -380,7 +411,11 @@ fn open_validates_the_deadline() {
     );
     assert!(try_with(T0 + 1).is_ok());
     assert!(try_with(T0 + MAX_CLAIM_WINDOW_SECS).is_ok());
-    assert_eq!(f.token.balance(&f.funder), DEPOSIT * 8, "failed opens escrow nothing");
+    assert_eq!(
+        f.token.balance(&f.funder),
+        DEPOSIT * 8,
+        "failed opens escrow nothing"
+    );
 }
 
 #[test]
@@ -399,7 +434,10 @@ fn custom_deadline_governs_claims_and_refunds() {
     // a claim at the deadline lands; the refund only opens strictly after it
     f.env.ledger().with_mut(|l| l.timestamp = deadline);
     claim(&f, id, 10_0000000, 1, 1);
-    assert_eq!(f.client.try_timeout_refund(&id), Err(Ok(ChannelError::DeadlineNotReached)));
+    assert_eq!(
+        f.client.try_timeout_refund(&id),
+        Err(Ok(ChannelError::DeadlineNotReached))
+    );
     f.env.ledger().with_mut(|l| l.timestamp = deadline + 1);
     let sig = sign(&f, &f.key, id, 20_0000000, 2, 1);
     assert_eq!(
@@ -412,10 +450,16 @@ fn custom_deadline_governs_claims_and_refunds() {
 #[test]
 fn unknown_channel_and_missing_claim() {
     let f = setup();
-    assert_eq!(f.client.try_get_channel(&42), Err(Ok(ChannelError::ChannelNotFound)));
+    assert_eq!(
+        f.client.try_get_channel(&42),
+        Err(Ok(ChannelError::ChannelNotFound))
+    );
     let id = open(&f);
     assert_eq!(f.client.try_get_claim(&id), Err(Ok(ChannelError::NoClaim)));
-    assert_eq!(f.client.try_close(&99), Err(Ok(ChannelError::ChannelNotFound)));
+    assert_eq!(
+        f.client.try_close(&99),
+        Err(Ok(ChannelError::ChannelNotFound))
+    );
 }
 
 #[test]
@@ -430,4 +474,81 @@ fn money_is_conserved_across_a_full_lifecycle() {
         + f.token.balance(&f.client.address);
     assert_eq!(total, DEPOSIT * 10);
     assert_eq!(f.token.balance(&f.recipient), 55_5555555);
+}
+
+// ---------- keepers ----------
+
+#[test]
+fn keeper_claims_need_the_recipient_to_offer_a_bounty() {
+    let f = setup();
+    let id = open(&f);
+    let keeper = Address::generate(&f.env);
+    let sig = sign(&f, &f.key, id, 1_000_000, 1, 1);
+    let r = f
+        .client
+        .try_claim_for(&keeper, &id, &1_000_000, &1, &1, &sig);
+    assert_eq!(r, Err(Ok(ChannelError::KeeperNotEnabled)));
+    assert_eq!(f.token.balance(&keeper), 0);
+}
+
+#[test]
+fn keeper_earns_the_bounty_and_the_recipient_gets_the_rest() {
+    let f = setup();
+    let id = open(&f);
+    f.client.set_keeper_bounty(&f.recipient, &100); // 1%
+    assert_eq!(f.client.keeper_bounty(&f.recipient), 100);
+    let keeper = Address::generate(&f.env);
+    let sig = sign(&f, &f.key, id, 10_000_000, 1, 1);
+    let rec = f.client.claim_for(&keeper, &id, &10_000_000, &1, &1, &sig);
+    assert_eq!(rec.spent, 10_000_000);
+    assert_eq!(f.token.balance(&keeper), 100_000);
+    assert_eq!(f.token.balance(&f.recipient), 9_900_000);
+    assert_eq!(f.client.get_channel(&id).paid, 10_000_000);
+}
+
+#[test]
+fn a_keeper_cannot_replay_or_overdraw() {
+    let f = setup();
+    let id = open(&f);
+    f.client.set_keeper_bounty(&f.recipient, &500);
+    let keeper = Address::generate(&f.env);
+    let sig = sign(&f, &f.key, id, 1_000, 1, 1);
+    f.client.claim_for(&keeper, &id, &1_000, &1, &1, &sig);
+    assert_eq!(
+        f.client.try_claim_for(&keeper, &id, &1_000, &1, &1, &sig),
+        Err(Ok(ChannelError::StaleNonce))
+    );
+    let over = sign(&f, &f.key, id, DEPOSIT + 1, 2, 2);
+    assert_eq!(
+        f.client
+            .try_claim_for(&keeper, &id, &(DEPOSIT + 1), &2, &2, &over),
+        Err(Ok(ChannelError::Overdrawn))
+    );
+}
+
+#[test]
+fn keeper_bounty_is_capped_at_five_percent() {
+    let f = setup();
+    assert_eq!(
+        f.client
+            .try_set_keeper_bounty(&f.recipient, &(MAX_KEEPER_BPS + 1)),
+        Err(Ok(ChannelError::InvalidBounty))
+    );
+    f.client.set_keeper_bounty(&f.recipient, &MAX_KEEPER_BPS);
+}
+
+#[test]
+fn keepers_cannot_claim_after_the_deadline() {
+    let f = setup();
+    let id = open(&f);
+    f.client.set_keeper_bounty(&f.recipient, &100);
+    let keeper = Address::generate(&f.env);
+    let sig = sign(&f, &f.key, id, 1_000, 1, 1);
+    f.env
+        .ledger()
+        .with_mut(|l| l.timestamp = T0 + CLAIM_WINDOW_SECS + 1);
+    assert_eq!(
+        f.client.try_claim_for(&keeper, &id, &1_000, &1, &1, &sig),
+        Err(Ok(ChannelError::DeadlinePassed))
+    );
 }
