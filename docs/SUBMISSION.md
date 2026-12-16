@@ -10,7 +10,9 @@ Copy into the BUIDL form. Add the live demo link once the app is deployed.
 
 **Live demo:** _add after deploying_
 
-**Demo video:** `docs/demo/ampere-demo.mp4` (upload to YouTube or attach)
+**Demo video:** `docs/demo/ampere-demo.mp4`, a 2:10 walkthrough recorded live on testnet (upload to YouTube or attach)
+
+**Promo video:** `docs/demo/ampere-promo.mp4`, 55 seconds
 
 ---
 
@@ -38,6 +40,8 @@ Fees small enough that settling a few cents of inference makes sense, Stellar As
 - A provider backend that meters inference against signed channel states, plus an event indexer
 - A web app: streaming terminal, forward market, provider dashboard, explorer
 - Both endings verified on testnet from the browser: full delivery settles, short delivery is slashed
+- A verification check anyone can run (`npm run verify`, add `:live` for the live part). It confirms the network is testnet and that the deployed WASM is byte-identical to the repo. Then a brand-new account pays a stream and the result is read back from the chain, and the contract rejects forged, overdrawn and replayed claims
+- Dark and light themes, and the app installs on a phone from the browser (web app manifest and an offline app shell)
 
 ## What is simulated
 
