@@ -1182,6 +1182,68 @@
     "spent": "3654",
     "tokens_delivered": "203"
    }
+  },
+  {
+   "id": "0026985227981234176-0000000001",
+   "ledger": 6282988,
+   "at": "2026-12-16T16:29:54Z",
+   "tx": "2c040fe4df133821bd1b24a6f115c5d5e8af955f8ed9a81e3f63072f9966ac77",
+   "contract": "channel",
+   "type": "channel_opened",
+   "topic": "12",
+   "data": {
+    "deadline": "1797524989",
+    "deposit": "10000000",
+    "funder": "GDEIINSTNLY2DY6ONHDJPABCRJFEA7OEFXKYSQHYZZG64G6N3XF743MW",
+    "recipient": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE"
+   }
+  },
+  {
+   "id": "0026985245161136128-0000000001",
+   "ledger": 6282992,
+   "at": "2026-12-16T16:30:14Z",
+   "tx": "d8a49496b1fceb45e9d148493448a8b621e955ce12c696ba36b3732cdb526eb1",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "12",
+   "data": {
+    "epoch_ms": "1797438606919",
+    "nonce": "19",
+    "paid_now": "5175",
+    "spent": "5175",
+    "state_hash": "ac1ff165f6c4e0abf1d89297d24c9bad57822827c3851dffa38b0d4171dd5ac0"
+   }
+  },
+  {
+   "id": "0026985382600028160-0000000001",
+   "ledger": 6283024,
+   "at": "2026-12-16T16:32:54Z",
+   "tx": "62d3158263151eaca70a480d7bd36399db8f0b0df8f6552783202e23f6dc2eec",
+   "contract": "channel",
+   "type": "channel_opened",
+   "topic": "13",
+   "data": {
+    "deadline": "1797525164",
+    "deposit": "10000000",
+    "funder": "GBV6WGF4TCZMBT5DS5UMQFV4LJC35R22LWDEEVKCXQTX32GD5KOWSQHE",
+    "recipient": "GDN3VLHJF2ZXAWMLBVTQKCKHLYKSUK5JREPBGP2DA7OF7S3FU3SM4XZE"
+   }
+  },
+  {
+   "id": "0026985399779889152-0000000001",
+   "ledger": 6283028,
+   "at": "2026-12-16T16:33:14Z",
+   "tx": "bb0309ac2447f0bed626c5e4538e92a898dc364781d82afd5fa4cd56f1ed23cf",
+   "contract": "channel",
+   "type": "channel_claimed",
+   "topic": "13",
+   "data": {
+    "epoch_ms": "1797438787139",
+    "nonce": "19",
+    "paid_now": "5175",
+    "spent": "5175",
+    "state_hash": "7a102c8068f1fd33bbddea913763e00fdf3ce5ab2b913455a9f2e2144d340ad7"
+   }
   }
  ]
 }
