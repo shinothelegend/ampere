@@ -1,7 +1,11 @@
-# Builds the three contracts on GitHub's runners from a tagged commit, publishes
-# the WASM as a release with a signed build-provenance attestation, and submits
-# the hashes to stellar.expert so the deployed contracts show their source.
-# The testnet deployment in deployments/testnet.json uses exactly these files.
+# Builds the three contracts on GitHub's runners from a tagged commit with a
+# pinned toolchain, publishes the WASM as a release with a signed
+# build-provenance attestation, and submits each hash to stellar.expert's
+# contract source validation. deployments/testnet.json records which release
+# the testnet contracts were deployed from; `npm run verify` checks the match.
+#
+# Modelled on stellar-expert/soroban-build-workflow, which pins stellar-cli
+# 28.1 and so cannot build soroban-sdk 30 contracts.
 name: Release contracts
 on:
   push:
@@ -14,30 +18,50 @@ permissions:
   attestations: write
 
 jobs:
-  channel:
-    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
-    with:
-      release_name: ${{ github.ref_name }}
-      release_description: "Ampere channel contract: metered one-way payment channels with keeper claims."
-      relative_path: "contracts"
-      package: "channel"
-    secrets:
-      release_token: ${{ secrets.GITHUB_TOKEN }}
-  bond:
-    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
-    with:
-      release_name: ${{ github.ref_name }}
-      release_description: "Ampere bond contract: provider stake, quality attestations and forward slashing."
-      relative_path: "contracts"
-      package: "bond"
-    secrets:
-      release_token: ${{ secrets.GITHUB_TOKEN }}
-  forward:
-    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
-    with:
-      release_name: ${{ github.ref_name }}
-      release_description: "Ampere forward contract: staked token-credit forwards with a dispute window."
-      relative_path: "contracts"
-      package: "forward"
-    secrets:
-      release_token: ${{ secrets.GITHUB_TOKEN }}
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: stellar/stellar-cli@v30.0.1
+        with:
+          version: "30.0.1"
+      - name: Build
+        run: |
+          mkdir -p ../release
+          for c in channel bond forward; do
+            stellar contract build --optimize --package "$c" --out-dir ../release \
+              --meta source_repo=github:${{ github.repository }} \
+              --meta home_domain=ampere-black.vercel.app
+          done
+          cd ../release
+          for c in channel bond forward; do mv "$c.wasm" "ampere-$c.wasm"; done
+          sha256sum *.wasm | tee SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: release
+        run: |
+          gh release create "${{ github.ref_name }}" ampere-*.wasm SHA256SUMS \
+            --title "Ampere contracts ${{ github.ref_name }}" \
+            --notes "Built by GitHub Actions from ${{ github.sha }} with rust $(rustc --version | cut -d' ' -f2) and stellar-cli 30.0.1. Each file carries a signed build-provenance attestation: gh attestation verify <file> -R ${{ github.repository }}"
+      - name: Attest
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "release/ampere-*.wasm"
+      - name: Submit hashes to stellar.expert source validation
+        working-directory: release
+        run: |
+          for c in channel bond forward; do
+            HASH=$(sha256sum "ampere-$c.wasm" | cut -d' ' -f1)
+            BODY=$(jq -n --arg repo "${{ github.server_url }}/${{ github.repository }}" --arg commit "${{ github.sha }}" \
+              --arg job "${{ github.job }}" --arg run "${{ github.run_id }}" --arg hash "$HASH" --arg pkg "$c" \
+              '{repository:$repo, commitHash:$commit, jobId:$job, runId:$run, contractHash:$hash, relativePath:"contracts", packageName:$pkg}')
+            curl -s -X POST "https://api.stellar.expert/explorer/public/contract-validation/match" \
+              -H "Content-Type: application/json" -d "$BODY" --max-time 15 || true
+            echo
+          done

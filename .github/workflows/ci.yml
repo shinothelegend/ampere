@@ -12,10 +12,10 @@ jobs:
         working-directory: contracts
     steps:
       - uses: actions/checkout@v4
-      - run: rustup update stable && rustup target add wasm32v1-none
-      - uses: stellar/stellar-cli@v28.1.0
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: stellar/stellar-cli@v30.0.1
         with:
-          version: "28.1.0"
+          version: "30.0.1"
       - run: stellar contract build
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
