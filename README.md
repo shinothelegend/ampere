@@ -14,7 +14,7 @@ If a provider fails to deliver, its stake pays you. All of it settles on **Stell
 [![Contract tests](https://img.shields.io/badge/contract%20tests-84%20passing-a855f7?style=for-the-badge)](#tests)
 [![Verify it yourself](https://img.shields.io/badge/verify-on--chain-c084fc?style=for-the-badge)](docs/VERIFY.md)
 
-[**Watch the 55-second promo**](docs/demo/ampere-promo.mp4) · [**Watch the 2-minute walkthrough**](docs/demo/ampere-demo.mp4) · [**Check it on-chain yourself**](docs/VERIFY.md) · [**Deploy your own**](#deploy-to-vercel)
+[**Open the live app**](https://ampere-black.vercel.app) · [**Watch the 55-second promo**](docs/demo/ampere-promo.mp4) · [**Watch the 2-minute walkthrough**](docs/demo/ampere-demo.mp4) · [**Check it on-chain yourself**](docs/VERIFY.md) · [**Deploy your own**](#deploy-to-vercel)
 
 </div>
 
@@ -106,7 +106,7 @@ These addresses and the WASM SHA-256 of each contract are in [`deployments/testn
 
 ## Judge's path: three minutes
 
-With the app running (see [Run it](#run-it)):
+Open the live app at **[ampere-black.vercel.app](https://ampere-black.vercel.app)**, or run it yourself (see [Run it](#run-it)):
 
 1. **Connect → Use a demo account.** A keypair is made in your browser, funded by friendbot and given 100 demo USDC.
 2. **Market →** ask the demo provider for the *2M tokens, 1 hour* listing, then **Buy for 3.60 USDC**.

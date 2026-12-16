@@ -1,6 +1,6 @@
 # DoraHacks submission text
 
-Copy into the BUIDL form. Add the live demo link once the app is deployed.
+Copy into the BUIDL form.
 
 **Name:** Ampere
 
@@ -8,7 +8,7 @@ Copy into the BUIDL form. Add the live demo link once the app is deployed.
 
 **GitHub:** https://github.com/shinothelegend/ampere
 
-**Live demo:** _add after deploying_
+**Live demo:** https://ampere-black.vercel.app
 
 **Demo video:** `docs/demo/ampere-demo.mp4`, a 2:10 walkthrough recorded live on testnet (upload to YouTube or attach)
 
