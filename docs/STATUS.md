@@ -1,0 +1,32 @@
+# Ampere: status and what is left
+
+Updated 2026-12-16. Hackathon deadline: **2026-12-29 12:00 UTC-8**.
+
+## Done and verified
+
+- **Contracts** (`contracts/`): 84 tests pass, clippy clean, deployed on testnet (`deployments/testnet.json`). Redeployed on Dec 16 after fixing a bond exploit (a dust payment plus a bad score could take 20% of a provider's bond; payout is now capped at what the unhappy buyers paid).
+- **Backend** (`indexer/`): provider API, event indexer, demo faucet. 9 unit tests, plus `src/e2e.ts` against live testnet.
+- **Web app** (`web/`): Landing, Terminal, Market, Provider, Explorer. Checked in a browser at desktop and 390px.
+- **Full judge flow run in the browser on testnet**, both endings: delivered and settled; short, slashed, deposit reclaimed.
+- **Deploy config**: `vercel.json` + `api/index.mjs`. The function bundle was run locally; it has **not** been deployed to Vercel yet.
+- **README**, **DoraHacks text** (`docs/SUBMISSION.md`), **demo video** (`docs/demo/ampere-demo.mp4`, 2:56, recorded against testnet, captions, no voiceover).
+
+## What is left (needs the owner's accounts)
+
+1. Create the public GitHub repo and push. `.gitignore` excludes `.agents/` (third-party reference images, must never be published), `.env*` and build output.
+2. Import the repo into Vercel and set `PROVIDER_SECRET`, `FAUCET_SECRET`, `SESSION_SECRET`. Get the values locally with `stellar keys secret ampere-provider` and `stellar keys secret ampere-faucet`. Click through the README's "Try it in three minutes" on the deployed URL.
+3. Upload the demo video and submit on DoraHacks using `docs/SUBMISSION.md`.
+
+## Known gaps (all stated in the README)
+
+- A buyer can refuse to sign and collect a slash (inherent to buyer-metered channels).
+- The provider must claim before the channel deadline; the demo claims when the client presses Settle.
+- Self-scoring can inflate a provider's rating.
+- Default model is a reference generator. The `LLM_API_KEY` path is untested against a live model.
+- Not byte-compatible with `@stellar/mpp`.
+
+## Notes
+
+- Testnet is reset by the network from time to time. If the contracts vanish: `bash scripts/deploy-testnet.sh`, fund `ampere-faucet` with the demo USDC again, rebuild, redeploy.
+- Identities `ampere-deployer`, `ampere-issuer`, `ampere-provider`, `ampere-agent`, `ampere-faucet` live in the Stellar CLI keystore on this machine only.
+- Windows quirk: always `stellar contract build` before `cargo test --workspace` (integration tests import the built WASM).
