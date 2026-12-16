@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Button, Empty, ErrorNote, Label, Panel, PageTitle, Stat, StatusBadge, TxLink, useConfig } from "../components/ui";
-import { api, usePolled, type ClaimResponse, type InferResponse, type SignedState } from "../lib/api";
+import { api, HttpError, usePolled, type ClaimResponse, type InferResponse, type SignedState } from "../lib/api";
 import { STROOPS, duration, tokens as fmtTokens, usdc, usdcFixed } from "../lib/format";
 import { loadChannels, readContract, sAddr, sBytes, sI128, sU32, sU64, saveChannel, signState, type StoredChannel } from "../lib/stellar";
 import { useLedgerNow } from "../lib/clock";
@@ -58,6 +58,7 @@ export default function Terminal() {
   const [meter, setMeter] = useState<Meter>({ tokens: 0, spent: 0n, ms: 0, signatures: 0 });
   const [log, setLog] = useState<SignedState[]>([]);
   const [refused, setRefused] = useState<string | null>(null);
+  const [outstanding, setOutstanding] = useState<bigint | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [claim, setClaim] = useState<ClaimResponse | null>(null);
@@ -81,7 +82,7 @@ export default function Terminal() {
   }, [cfg, id]);
   useEffect(() => {
     setChain(null);
-    setOutput(""); setLog([]); setClaim(null); setSettleTx(null); setRated(null); setError(null); setRefused(null);
+    setOutput(""); setLog([]); setClaim(null); setSettleTx(null); setRated(null); setError(null); setRefused(null); setOutstanding(null);
     setMeter({ tokens: 0, spent: 0n, ms: 0, signatures: 0 });
     void refreshChain();
     const t = setInterval(() => void refreshChain(), 10_000);
@@ -98,7 +99,7 @@ export default function Terminal() {
     if (!channel) return;
     stop.current = false;
     setRunning(true);
-    setError(null); setRefused(null); setClaim(null);
+    setError(null); setRefused(null); setOutstanding(null); setClaim(null);
     setOutput("");
     setMeter({ tokens: 0, spent: 0n, ms: 0, signatures: 0 });
     let current = channel;
@@ -107,10 +108,17 @@ export default function Terminal() {
     const t0 = performance.now();
     let served = 0, signatures = 0;
     try {
+      // The provider only starts a run for someone who can sign for the channel's current total.
+      let opening = current.state;
+      if (!opening || BigInt(opening.spent) < startSpent) {
+        opening = await signState(cfg, current, startSpent.toString(), ++nonce);
+        current = { ...current, state: opening };
+        saveChannel(cfg, current);
+      }
       let res: InferResponse = await api.infer(
         mode === "part" || mode === "rest"
-          ? { channelId: current.id, batch: mode, state: current.state }
-          : { channelId: current.id, prompt, state: current.state },
+          ? { channelId: current.id, batch: mode, state: opening }
+          : { channelId: current.id, prompt, state: opening },
       );
       for (;;) {
         served += res.tokens;
@@ -124,6 +132,9 @@ export default function Terminal() {
           } catch (e) {
             setRefused(e instanceof Error ? e.message : String(e));
           }
+          // The first chunk was delivered, so sign for it properly or the next run is refused.
+          current = { ...current, state: await signState(cfg, current, res.owed, (nonce += 2n)) };
+          saveChannel(cfg, current);
           break;
         }
         const state = await signState(cfg, current, res.owed, ++nonce);
@@ -136,11 +147,23 @@ export default function Terminal() {
         res = await api.infer({ session: res.session, state });
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (e instanceof HttpError && e.status === 402 && e.owed && BigInt(e.owed) > BigInt(current.state?.spent ?? 0)) {
+        setOutstanding(BigInt(e.owed));
+      } else {
+        setError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       setStored(loadChannels(cfg));
       setRunning(false);
     }
+  }
+
+  async function payOutstanding() {
+    if (!channel || outstanding === null) return;
+    const nonce = BigInt(channel.state?.nonce ?? 0) + 1n;
+    saveChannel(cfg, { ...channel, state: await signState(cfg, channel, outstanding.toString(), nonce) });
+    setStored(loadChannels(cfg));
+    setOutstanding(null);
   }
 
   async function openSpot() {
@@ -313,6 +336,12 @@ export default function Terminal() {
             </Panel>
 
             {error && <ErrorNote>{error}</ErrorNote>}
+            {outstanding !== null && (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/50 bg-carbon-900 p-3 text-sm">
+                <span>The provider has served tokens on this channel that are not signed for yet. Sign for a total of <span className="num text-xs text-amber-300">{usdcFixed(outstanding)} USDC</span> to keep going.</span>
+                <Button onClick={() => void payOutstanding()}>Sign for it</Button>
+              </div>
+            )}
 
             <Panel>
               <div className="flex items-center justify-between border-b border-line px-4 py-2.5">

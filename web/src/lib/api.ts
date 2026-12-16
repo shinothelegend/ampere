@@ -80,7 +80,7 @@ export interface ClaimResponse {
 }
 
 export class HttpError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public owed?: string) {
     super(message);
   }
 }
@@ -97,7 +97,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
     throw new HttpError("Could not reach the Ampere server. Check your connection and try again.", 0);
   }
   const j = await r.json().catch(() => null);
-  if (!r.ok || j === null) throw new HttpError(j?.error ?? `The server answered ${r.status}.`, r.status);
+  if (!r.ok || j === null) throw new HttpError(j?.error ?? `The server answered ${r.status}.`, r.status, j?.owed);
   return j as T;
 }
 
