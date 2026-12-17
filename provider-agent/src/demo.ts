@@ -2,7 +2,7 @@
  * Scripted provider + agent that drive REAL Ampere activity on Stellar testnet.
  *
  *   npm run demo -- full     list -> buy -> stream -> claim -> receipt -> settle (delivered)
- *   npm run demo -- slash    list -> buy -> stream 50% -> epoch passes -> settle (slashed) -> refund
+ *   npm run demo -- slash    list -> buy -> stream 50% -> epoch and dispute window pass -> settle (slashed) -> refund
  *   npm run demo -- list     leave an open listing on the market
  *
  * What is real: every transaction, balance and signature below.
@@ -38,12 +38,16 @@ async function ensureBond(min: bigint) {
   await send(provider, bond, "post_bond", [sAddr(provider.publicKey()), sI128(top)]);
 }
 
-async function listForward(epochInSecs: number): Promise<{ id: bigint; epoch: number }> {
+/** Smallest dispute window the forward contract accepts, so the slash demo stays short. */
+const DISPUTE_SECS = 60;
+
+/** Lists a forward. `deadline` is when it can be settled short: the delivery epoch plus the dispute window. */
+async function listForward(epochInSecs: number): Promise<{ id: bigint; epoch: number; deadline: number }> {
   const epoch = (await ledgerNow()) + epochInSecs;
   const r = await send<bigint>(provider, forward, "list_forward", [
-    sAddr(provider.publicKey()), sStr("llama-3-70b"), sU64(TOKENS), sI128(STRIKE), sU64(epoch),
+    sAddr(provider.publicKey()), sStr("llama-3-70b"), sU64(TOKENS), sI128(STRIKE), sU64(epoch), sU64(DISPUTE_SECS),
   ]);
-  return { id: r.value, epoch };
+  return { id: r.value, epoch, deadline: epoch + DISPUTE_SECS };
 }
 
 /** The agent buys; the forward contract opens the channel whose deposit is the escrow. */
@@ -113,12 +117,12 @@ async function full() {
 async function slash() {
   console.log(`\nSHORT DELIVERY (50%)  ${TOKENS} tokens committed`);
   await ensureBond((NOTIONAL * 11n) / 10n);
-  const { id, epoch } = await listForward(150);
+  const { id, deadline } = await listForward(150);
   const commitKey = Keypair.random();
   const ch = await buy(id, commitKey);
   console.log(`  forward #${id} -> channel #${ch}`);
   await stream(ch, commitKey, TICKS / 2);
-  await waitUntilLedgerPast(epoch);
+  await waitUntilLedgerPast(deadline);
   process.stdout.write("\n");
   await send(provider, forward, "settle_forward", [sU64(id)]);
   const refund = await send<bigint>(agent, channel, "timeout_refund", [sU64(ch)]);
