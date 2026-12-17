@@ -249,6 +249,7 @@ export default function Terminal() {
       if (channel?.id === demoChannel && channel.state) go(settle(), "done");
     }
   });
+  const demoBusy = !!demo && demo !== "done";
   const demoAt = demo ? (demo === "done" ? demoSteps.length : demoSteps.findIndex(([k]) => k === demo)) : -1;
   const startDemo = () => {
     setError(null);
@@ -340,9 +341,9 @@ export default function Terminal() {
           <Empty title="No wallet connected" art="bolt">
             You need a testnet account to open a payment channel. A demo account takes about 20 seconds.
             <div className="mt-5 flex flex-wrap justify-center gap-3">
-              <Button disabled={!!wallet.busy || !!demo} onClick={startDemo}>{demo ? "Running the demo" : "Run the whole demo"}</Button>
-              <Button variant="ghost" disabled={!!wallet.busy || !!demo} onClick={() => void wallet.connectDemo()}>{wallet.busy && !demo ? wallet.busy : "Just a demo account"}</Button>
-              <Button variant="ghost" disabled={!!wallet.busy || !!demo} onClick={() => void wallet.connectFreighter()}>Connect Freighter</Button>
+              <Button disabled={!!wallet.busy || demoBusy} onClick={startDemo}>{demoBusy ? "Running the demo" : "Run the whole demo"}</Button>
+              <Button variant="ghost" disabled={!!wallet.busy || demoBusy} onClick={() => void wallet.connectDemo()}>{wallet.busy && !demo ? wallet.busy : "Just a demo account"}</Button>
+              <Button variant="ghost" disabled={!!wallet.busy || demoBusy} onClick={() => void wallet.connectFreighter()}>Connect Freighter</Button>
             </div>
             {wallet.error && <div className="mt-4"><ErrorNote>{wallet.error}</ErrorNote></div>}
           </Empty>
@@ -352,8 +353,8 @@ export default function Terminal() {
           <Empty title="Open your first channel" art="coins">
             Deposit 1 demo USDC into a payment channel with the provider and pay as you go, or buy a forward and draw tokens at its strike.
             <div className="mt-5 flex flex-wrap justify-center gap-3">
-              <Button disabled={!!busy || !!demo} onClick={() => void openSpot()}>{busy ?? "Open a 1 USDC channel"}</Button>
-              <Button variant="ghost" disabled={!!busy || !!demo} onClick={startDemo}>Run the whole demo</Button>
+              <Button disabled={!!busy || demoBusy} onClick={() => void openSpot()}>{busy ?? "Open a 1 USDC channel"}</Button>
+              <Button variant="ghost" disabled={!!busy || demoBusy} onClick={startDemo}>Run the whole demo</Button>
               <Link to="/market" className="inline-flex min-h-11 items-center rounded-full border border-line-strong bg-night-900/60 px-5 text-sm font-semibold hover:border-grape-400">Buy a forward instead</Link>
             </div>
             {error && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
@@ -401,9 +402,9 @@ export default function Terminal() {
                     <Button variant="ghost" onClick={() => { stop.current = true; }}>Stop</Button>
                   ) : (
                     <>
-                      <Button disabled={!open || !prompt.trim() || !!busy || !!demo} onClick={() => void run("prompt")}>Run</Button>
-                      <Button variant="danger" disabled={!open || !prompt.trim() || !!busy || !!demo} onClick={() => void run("cheat")}>Try to underpay</Button>
-                      <Button variant="ghost" disabled={!!busy || (!!demo && demo !== "done")} onClick={startDemo} title="Opens a fresh 1 USDC channel, streams an answer and settles it">Run the whole demo</Button>
+                      <Button disabled={!open || !prompt.trim() || !!busy || demoBusy} onClick={() => void run("prompt")}>Run</Button>
+                      <Button variant="danger" disabled={!open || !prompt.trim() || !!busy || demoBusy} onClick={() => void run("cheat")}>Try to underpay</Button>
+                      <Button variant="ghost" disabled={!!busy || demoBusy} onClick={startDemo} title="Opens a fresh 1 USDC channel, streams an answer and settles it">Run the whole demo</Button>
                     </>
                   )}
                 </div>
