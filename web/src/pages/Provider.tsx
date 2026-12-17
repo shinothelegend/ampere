@@ -23,7 +23,7 @@ export default function Provider() {
   const acct = bond.data?.address === address ? bond.data : null;
 
   const [amount, setAmount] = useState("");
-  const [form, setForm] = useState({ model: "", lots: "1", strike: "", hours: "24" });
+  const [form, setForm] = useState({ model: "", lots: "1", strike: "", hours: "24", dispute: "3600" });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export default function Provider() {
     if (!/^[1-9]\d{0,3}$/.test(form.hours)) return setError("Delivery must be a whole number of hours, 1 or more.");
     void act("Staking and listing", async () => {
       const { ledgerSecs } = await api.clock();
-      return wallet.call(cfg.contracts.forward, "list_forward", [sAddr(address), sStr(form.model.trim()), sU64(BigInt(form.lots) * LOT), sI128(strike), sU64(ledgerSecs + Number(form.hours) * 3600)]);
+      return wallet.call(cfg.contracts.forward, "list_forward", [sAddr(address), sStr(form.model.trim()), sU64(BigInt(form.lots) * LOT), sI128(strike), sU64(ledgerSecs + Number(form.hours) * 3600), sU64(BigInt(form.dispute))]);
     });
   }
 
@@ -195,8 +195,16 @@ export default function Provider() {
                         <input className={`${input} mt-1`} value={form[key]} placeholder={placeholder} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
                       </label>
                     ))}
+                    <label className="block">
+                      <span className="text-xs text-ink-300">Dispute window</span>
+                      <select className={`${input} mt-1`} value={form.dispute} onChange={(e) => setForm({ ...form, dispute: e.target.value })}>
+                        <option value="600">10 minutes</option>
+                        <option value="3600">1 hour</option>
+                        <option value="86400">24 hours</option>
+                      </select>
+                    </label>
                   </div>
-                  <p className="mt-3 text-xs text-ink-500">Listing locks 110% of the total price from your free bond until the forward settles.</p>
+                  <p className="mt-3 text-xs text-ink-500">Listing locks 110% of the total price from your free bond until the forward settles. After the delivery date you have the dispute window to land payments you hold before a short delivery can be slashed.</p>
                   <Button type="submit" className="mt-3 w-full" disabled={!!busy}>Stake and list</Button>
                 </form>
               </Panel>

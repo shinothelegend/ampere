@@ -43,3 +43,17 @@ export function ago(iso: string, now = Date.now()): string {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
 }
+
+/** Where a forward is in its life, for countdowns: delivery, then the dispute window, then settlement. */
+export function forwardPhase(f: { status: string; deliveryEpoch: number; disputeSecs: number; paid: string; notional: string }, now: number | null): { label: string; settleable: boolean } {
+  if (now === null) return { label: "…", settleable: false };
+  const open = f.status === "Sold" || f.status === "Delivered";
+  const full = BigInt(f.paid) >= BigInt(f.notional);
+  if (f.status === "Listed") return { label: now < f.deliveryEpoch ? duration(f.deliveryEpoch - now) : "Ended", settleable: false };
+  if (!open) return { label: "Closed", settleable: false };
+  if (full) return { label: "Fully paid", settleable: true };
+  if (now <= f.deliveryEpoch) return { label: duration(f.deliveryEpoch - now), settleable: false };
+  const end = f.deliveryEpoch + f.disputeSecs;
+  if (now <= end) return { label: `Dispute ${duration(end - now)}`, settleable: false };
+  return { label: "Settle now", settleable: true };
+}

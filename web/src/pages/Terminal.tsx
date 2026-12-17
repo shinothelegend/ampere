@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Button, Empty, ErrorNote, Label, Panel, PageTitle, Stat, StatusBadge, TxLink, useConfig } from "../components/ui";
 import { api, HttpError, usePolled, type ClaimResponse, type InferResponse, type SignedState } from "../lib/api";
-import { STROOPS, duration, tokens as fmtTokens, usdc, usdcFixed } from "../lib/format";
+import { STROOPS, duration, forwardPhase, tokens as fmtTokens, usdc, usdcFixed } from "../lib/format";
 import { loadChannels, readContract, sAddr, sBytes, sI128, sU32, sU64, saveChannel, signState, type StoredChannel } from "../lib/stellar";
 import { useLedgerNow } from "../lib/clock";
 import { useWallet } from "../lib/wallet";
@@ -38,6 +38,9 @@ function useTypewriter(target: string) {
   }, [shown, target]);
   return target.slice(0, shown);
 }
+
+/** The bond contract's MIN_ATTEST_SPEND: 0.1 USDC, in stroops. */
+const MIN_SCORE_SPEND = 1_000_000n;
 
 export default function Terminal() {
   const cfg = useConfig();
@@ -236,7 +239,8 @@ export default function Terminal() {
     try {
       setRated((await wallet.call(cfg.contracts.bond, "attest", [sU64(channel.id), sU32(score)])).hash);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(/#21\b/.test(msg) ? "Scores open once a channel has paid 0.1 USDC." : /#20\b/.test(msg) ? "A provider cannot score itself." : /#4\b/.test(msg) ? "This channel has already been scored." : msg);
     } finally {
       setBusy(null);
     }
@@ -245,7 +249,8 @@ export default function Terminal() {
   const secs = meter.ms / 1000;
   const perSec = secs > 0.2 ? Math.round(meter.tokens / secs) : 0;
   const usdcPerSec = meter.ms > 200 ? (meter.spent * 1000n) / BigInt(Math.round(meter.ms)) : 0n;
-  const settleable = forward && (forward.status === "Sold" || forward.status === "Delivered") && (BigInt(forward.paid) >= BigInt(forward.notional) || (now !== null && now > forward.deliveryEpoch));
+  const phase = forward ? forwardPhase(forward, now) : null;
+  const settleable = !!phase?.settleable;
 
   return (
     <div className="mx-auto max-w-[1360px] px-4 py-8 sm:px-6">
@@ -425,12 +430,16 @@ export default function Terminal() {
                     <p className="mt-2 text-xs text-ink-300">Recorded on-chain in <TxLink hash={rated} /></p>
                   ) : (
                     <>
-                      <p className="mt-2 text-xs text-ink-300">One score per channel, weighted by what you paid. A day that averages under 60 costs the provider bond.</p>
-                      <div className="mt-3 grid grid-cols-3 gap-2">
-                        {([["Poor", 20], ["Fine", 70], ["Great", 95]] as const).map(([label, score]) => (
-                          <Button key={label} variant="ghost" className="!px-1" disabled={running || !!busy} onClick={() => void rate(score)}>{label}</Button>
-                        ))}
-                      </div>
+                      <p className="mt-2 text-xs text-ink-300">One score per channel, weighted by what you paid. A day that averages under 60 costs the provider bond, and the people who scored it low share what is slashed.</p>
+                      {chain.paid < MIN_SCORE_SPEND ? (
+                        <p className="mt-2 text-xs text-ink-500">This channel has paid {usdc(chain.paid)} USDC. Scores open at {usdc(MIN_SCORE_SPEND)} USDC, so nobody can sway a provider's average with a crowd of tiny channels.</p>
+                      ) : (
+                        <div className="mt-3 grid grid-cols-3 gap-2">
+                          {([["Poor", 20], ["Fine", 70], ["Great", 95]] as const).map(([label, score]) => (
+                            <Button key={label} variant="ghost" className="!px-1" disabled={running || !!busy} onClick={() => void rate(score)}>{label}</Button>
+                          ))}
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -447,11 +456,12 @@ export default function Terminal() {
                 <dl className="mt-4 space-y-2 text-sm">
                   <div className="flex justify-between"><dt className="text-ink-500">Stake at risk</dt><dd className="num text-xs">{usdc(forward.stake)} USDC</dd></div>
                   <div className="flex justify-between"><dt className="text-ink-500">Delivery due</dt><dd className="num text-xs">{now === null ? "…" : duration(forward.deliveryEpoch - now)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-ink-500">Dispute window</dt><dd className="num text-xs">{duration(forward.disputeSecs)} after delivery</dd></div>
                 </dl>
                 {(forward.status === "Sold" || forward.status === "Delivered") && (
                   <>
                     <Button variant="ghost" className="mt-4 w-full" disabled={running || !!busy || !settleable} onClick={() => void closeForward()}>Settle the forward</Button>
-                    {!settleable && <p className="mt-2 text-xs text-ink-500">Opens when the full amount is claimed, or when the delivery date passes.</p>}
+                    {!settleable && <p className="mt-2 text-xs text-ink-500">{phase?.label.startsWith("Dispute") ? `The provider can still land payments it holds for ${phase.label.slice(8)}. Then anyone can settle, and a short delivery is slashed.` : "Opens when the full amount is claimed, or once the delivery date and dispute window have passed."}</p>}
                   </>
                 )}
                 {settleTx && <p className="mt-3 text-xs text-ink-300">Settled in <TxLink hash={settleTx} /></p>}

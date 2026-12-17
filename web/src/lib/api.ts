@@ -23,6 +23,8 @@ export interface Forward {
   tokensDelivered: string;
   strikePerMillion: string;
   deliveryEpoch: number;
+  /** Seconds after delivery before a short delivery can be slashed. */
+  disputeSecs: number;
   notional: string;
   stake: string;
   channelId: string | null;

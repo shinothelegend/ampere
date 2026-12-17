@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { Keypair } from "@stellar/stellar-sdk";
 import { AddressLink, Button, Empty, ErrorNote, Label, Panel, PageTitle, Skeleton, StatusBadge, TxLink, useConfig } from "../components/ui";
 import { api, usePolled, type Forward, type ProviderStats } from "../lib/api";
-import { duration, tokens, usdc } from "../lib/format";
+import { duration, forwardPhase, tokens, usdc } from "../lib/format";
 import { loadChannels, sAddr, sBytes, sU64, saveChannel } from "../lib/stellar";
 import { useLedgerNow } from "../lib/clock";
 import { useWallet } from "../lib/wallet";
@@ -157,14 +157,15 @@ export default function Market() {
                   <span>Model</span><span className="text-right">Tokens</span><span className="text-right">USDC / 1M</span><span className="text-right">Stake</span><span className="text-right">Due in</span><span className="text-right">{tab === "open" ? "Provider" : "Status"}</span>
                 </li>
                 {rows.map((f, i) => {
-                  const canSettle = (f.status === "Sold" || f.status === "Delivered") && (BigInt(f.paid) >= BigInt(f.notional) || (now !== null && now > f.deliveryEpoch));
+                  const phase = forwardPhase(f, now);
+                  const canSettle = phase.settleable;
                   const cells = (
                     <>
                       <span className="min-w-0 truncate text-xs font-semibold first-letter:uppercase">{f.modelId}</span>
                       <span className="num text-right text-xs">{tokens(f.tokensCommitted)}<span className="text-ink-500 md:hidden"> tokens</span></span>
                       <span className="num text-right text-xs text-grape-300">{usdc(f.strikePerMillion)}<span className="text-ink-500 md:hidden"> /1M</span></span>
                       <span className="num hidden text-right text-xs md:block">{usdc(f.stake)}</span>
-                      <span className="num text-right text-xs">{now === null ? "…" : duration(f.deliveryEpoch - now)}</span>
+                      <span className={`num text-right text-xs ${phase.label.startsWith("Dispute") ? "text-lilac-400" : ""}`}>{phase.label}</span>
                       <span className="text-right">{tab === "open" ? <Risk stats={statsFor(f.provider)} /> : <StatusBadge status={f.status} />}</span>
                     </>
                   );
@@ -208,8 +209,9 @@ export default function Market() {
                     ["Price per 1M", `${usdc(selected.strikePerMillion)} USDC`],
                     ["You escrow", `${usdc(selected.notional)} USDC`],
                     ["Provider has locked", `${usdc(selected.stake)} USDC`],
-                    ["Max payout if missed", `${usdc(BigInt(selected.stake) / 2n)} USDC`],
+                    ["If delivery falls short", `unused escrow back, plus up to ${usdc(BigInt(selected.stake) / 2n)} USDC of stake, never more than you paid`],
                     ["Delivery due in", now === null ? "…" : duration(selected.deliveryEpoch - now)],
+                    ["Then a dispute window of", duration(selected.disputeSecs)],
                   ].map(([k, v]) => (
                     <div key={k} className="flex items-baseline justify-between gap-3">
                       <dt className="text-ink-500">{k}</dt><dd className="num text-right text-xs">{v}</dd>
