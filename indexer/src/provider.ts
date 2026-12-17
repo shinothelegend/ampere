@@ -68,17 +68,17 @@ interface Session {
   block?: number;
 }
 
-const hmacKey = () =>
+export const sessionSecret = () =>
   process.env.SESSION_SECRET ?? createHmac("sha256", keyFor("provider").rawSecretKey()).update("ampere-session").digest("hex");
 
 export function sealSession(s: Session): string {
   const body = Buffer.from(JSON.stringify(s)).toString("base64url");
-  return `${body}.${createHmac("sha256", hmacKey()).update(body).digest("base64url")}`;
+  return `${body}.${createHmac("sha256", sessionSecret()).update(body).digest("base64url")}`;
 }
 
 export function openSession(token: string): Session {
   const [body, mac] = token.split(".");
-  const want = createHmac("sha256", hmacKey()).update(body ?? "").digest();
+  const want = createHmac("sha256", sessionSecret()).update(body ?? "").digest();
   const got = Buffer.from(mac ?? "", "base64url");
   if (got.length !== want.length || !timingSafeEqual(got, want)) throw new ApiError("invalid session token");
   const s = JSON.parse(Buffer.from(body, "base64url").toString()) as Session;
@@ -150,6 +150,15 @@ export function referenceCompletion(prompt: string): string[] {
   const p = prompt.replace(/\s+/g, " ").trim();
   const text = `You asked: "${p}" This reply comes from Ampere's reference generator, a deterministic stand-in for a model, so what matters here is how it is being paid for. It is leaving the provider twelve tokens at a time. After each chunk your browser adds the price of those tokens to a running total, hashes the total together with the channel id, a nonce and a millisecond timestamp, and signs that hash with a key that never left this page. The provider checks the signature against the public key stored in the channel contract on Stellar testnet. If it verifies and covers everything served so far, the next chunk is released. If it does not, the stream stops right here. None of these intermediate signatures touches the chain, which is why they are free and instant. When you press Settle, the provider submits only the last one, and the contract pays it the difference between that total and whatever it has already claimed. One transaction settles the whole conversation, the remainder of the deposit stays yours, and if this channel belongs to a forward, the same claim is the proof of delivery that decides whether the provider keeps its stake.`;
   return text.split(" ");
+}
+
+/** One whole completion for a request paid up front (x402, MPP charge). */
+export async function oneShotCompletion(prompt: string, via: string): Promise<{ text: string; tokens: number; model: string }> {
+  const p = prompt.replace(/\s+/g, " ").trim().slice(0, 2000);
+  const words = modelInfo().kind === "reference"
+    ? `You asked: "${p}" This reply comes from Ampere's reference generator, a deterministic stand-in for a model. You paid for it up front with one ${via} payment on Stellar testnet: your client signed a USDC transfer to the provider, the server checked it before doing any work, and settled it on-chain before sending this reply. For long conversations Ampere's payment channels are cheaper: one deposit, then a free signature per chunk and a single claim at the end.`.split(" ")
+    : await completionFor(`oneshot-${Date.now()}-${Math.random()}`, p);
+  return { text: words.join(" "), tokens: words.length, model: modelInfo().label };
 }
 
 async function completionFor(id: string, prompt: string): Promise<string[]> {

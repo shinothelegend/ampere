@@ -68,7 +68,8 @@ export async function read<T>(contractId: string, method: string, args: xdr.ScVa
 
 // One in-flight transaction per source account, so sequence numbers never collide.
 const queues = new Map<string, Promise<unknown>>();
-function serialized<T>(key: string, job: () => Promise<T>): Promise<T> {
+/** Run `job` after every earlier job for the same account, so their sequence numbers never collide. */
+export function serialized<T>(key: string, job: () => Promise<T>): Promise<T> {
   const run = (queues.get(key) ?? Promise.resolve()).then(job, job);
   queues.set(key, run.catch(() => undefined));
   return run;
