@@ -4,14 +4,26 @@
 #
 # Prereqs: stellar-cli 30.x, `stellar keys generate <name> --network testnet --fund`
 # for: ampere-deployer ampere-issuer ampere-provider ampere-agent
-# Then build first:  (cd contracts && stellar contract build)
+#
+# Deploys the WASM published by the `Release contracts` workflow for TAG
+# (default contracts-v1.0.0), so what runs on-chain is exactly what GitHub
+# built and attested. Rebuild locally to check the hashes:
+#   cd contracts && stellar contract build --optimize --package channel \
+#     --meta source_repo=github:shinothelegend/ampere --meta home_domain=ampere-black.vercel.app
+# Set WASM_DIR to deploy local builds instead (files named ampere-<contract>.wasm).
 set -euo pipefail
 
 NET=testnet
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WASM="$ROOT/contracts/target/wasm32v1-none/release"
+TAG="${TAG:-contracts-v1.0.0}"
+WASM="${WASM_DIR:-$ROOT/release}"
 OUT="$ROOT/deployments"
 mkdir -p "$OUT"
+if [ -z "${WASM_DIR:-}" ]; then
+  rm -rf "$WASM" && mkdir -p "$WASM"
+  gh release download "$TAG" -R shinothelegend/ampere -D "$WASM"
+  (cd "$WASM" && sha256sum -c SHA256SUMS)
+fi
 
 DEPLOYER=$(stellar keys address ampere-deployer)
 ISSUER=$(stellar keys address ampere-issuer)
@@ -38,23 +50,26 @@ fi
 echo "usdc  $USDC"
 
 say "deploy channel"
-CHANNEL=$(stellar contract deploy --wasm "$WASM/channel.wasm" --source ampere-deployer --network $NET --alias ampere-channel | tail -1)
+CHANNEL=$(stellar contract deploy --wasm "$WASM/ampere-channel.wasm" --source ampere-deployer --network $NET --alias ampere-channel | tail -1)
 echo "channel $CHANNEL"
 
 say "deploy bond"
-BOND=$(stellar contract deploy --wasm "$WASM/bond.wasm" --source ampere-deployer --network $NET --alias ampere-bond \
+BOND=$(stellar contract deploy --wasm "$WASM/ampere-bond.wasm" --source ampere-deployer --network $NET --alias ampere-bond \
   -- --admin "$DEPLOYER" --token "$USDC" --channel "$CHANNEL" | tail -1)
 echo "bond  $BOND"
 
 say "deploy forward"
-FORWARD=$(stellar contract deploy --wasm "$WASM/forward.wasm" --source ampere-deployer --network $NET --alias ampere-forward \
+FORWARD=$(stellar contract deploy --wasm "$WASM/ampere-forward.wasm" --source ampere-deployer --network $NET --alias ampere-forward \
   -- --token "$USDC" --channel "$CHANNEL" --bond "$BOND" | tail -1)
 echo "forward $FORWARD"
 
 say "wire bond -> forward (admin, once)"
 stellar contract invoke --id "$BOND" --source ampere-deployer --network $NET -- set_forward --forward "$FORWARD" >/dev/null
 
-hash() { sha256sum "$WASM/$1.wasm" | cut -d' ' -f1; }
+say "provider offers keepers a 1% bounty for claiming on its behalf"
+stellar contract invoke --id "$CHANNEL" --source ampere-provider --network $NET -- set_keeper_bounty --recipient "$PROVIDER" --bps 100 >/dev/null
+
+hash() { sha256sum "$WASM/ampere-$1.wasm" | cut -d' ' -f1; }
 cat > "$OUT/testnet.json" <<EOF
 {
   "network": "testnet",
@@ -64,6 +79,7 @@ cat > "$OUT/testnet.json" <<EOF
   "explorer": "https://stellar.expert/explorer/testnet",
   "usdc": { "contract": "$USDC", "asset": "$ASSET", "decimals": 7, "note": "Demo test asset named USDC issued by the Ampere issuer account. Not Circle USDC." },
   "contracts": { "channel": "$CHANNEL", "bond": "$BOND", "forward": "$FORWARD" },
+  "release": "$TAG",
   "wasmSha256": { "channel": "$(hash channel)", "bond": "$(hash bond)", "forward": "$(hash forward)" },
   "accounts": { "deployer": "$DEPLOYER", "issuer": "$ISSUER", "provider": "$PROVIDER", "agent": "$AGENT" }
 }

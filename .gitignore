@@ -15,3 +15,7 @@ dist/
 # runtime state of the provider
 indexer/data/owed.json
 *.json.tmp
+
+# contract release downloads and local rebuilds
+/release/
+/release-local/
