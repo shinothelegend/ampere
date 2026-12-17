@@ -9,15 +9,20 @@
     "test": "tsx --test src/*.test.ts",
     "verify": "tsx src/verify.ts",
     "keeper": "tsx src/keeper-cli.ts",
+    "x402-agent": "tsx src/x402-agent.ts",
+    "mpp-agent": "tsx src/mpp-agent.ts",
     "build": "esbuild src/vercel.ts --bundle --platform=node --format=esm --outfile=dist/handler.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
     "@stellar/stellar-sdk": "^17.5.0",
+    "@x402/core": "^2.34.0",
+    "@x402/stellar": "^2.34.0",
     "hono": "^5.0.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@x402/fetch": "^2.34.0",
     "esbuild": "^0.28.2",
     "fengari": "^0.1.4",
     "tsx": "^4.23.16",

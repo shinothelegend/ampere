@@ -1,0 +1,13 @@
+{
+  "name": "@ampere/mpp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MPP for Ampere, kept apart because @stellar/mpp 0.7 is built for stellar-sdk 15 while the rest of the backend (and @x402/stellar) needs 17.",
+  "dependencies": {
+    "@stellar/mpp": "0.7.1",
+    "@stellar/stellar-sdk": "^15.1.0",
+    "mppx": "0.6.31",
+    "viem": "2.55.0"
+  }
+}

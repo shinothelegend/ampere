@@ -28,7 +28,9 @@ jobs:
         with:
           node-version: 24
       - run: npm --prefix indexer ci
+      - run: npm --prefix indexer/mpp ci
       - run: npm --prefix indexer run typecheck
+      - run: npm --prefix indexer run build
       - run: npm --prefix indexer test
       - run: npm --prefix web ci
       - run: npm --prefix web run build

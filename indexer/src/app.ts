@@ -4,6 +4,8 @@ import { cors } from "hono/cors";
 import { StrKey } from "@stellar/stellar-sdk";
 import { dep, keyFor, ledgerNow, payUsdc } from "./chain.js";
 import { getEvents, getForwards, getProviders } from "./indexer.js";
+import { x402Complete } from "./x402.js";
+import { mppComplete } from "./mpp.js";
 import { keeperBountyBps, keeperStatus, pendingClaims, runKeeper, type KeeperAction } from "./keeper.js";
 import {
   ApiError, SPOT_PER_MILLION, claim, continueInference, createListing, isListingKind,
@@ -74,6 +76,14 @@ app.post("/provider/settle", async (c) => {
   const b = await c.req.json<Record<string, unknown>>();
   return c.json(await settle(channelId(b.forwardId)));
 });
+// ---- standards: x402 ----
+
+app.post("/x402/complete", (c) => x402Complete(c));
+
+// ---- standards: MPP charge ----
+
+app.post("/mpp/complete", (c) => mppComplete(c));
+
 // ---- keeper ----
 
 app.get("/keeper", async (c) =>
