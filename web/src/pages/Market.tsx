@@ -112,7 +112,7 @@ export default function Market() {
 
   return (
     <div className="mx-auto max-w-[1360px] px-4 py-8 sm:px-6">
-      <PageTitle title="Market">Inference tokens for later delivery. Each listing is backed by 110% of its price in locked USDC, and pays the buyer if the provider misses the date.</PageTitle>
+      <PageTitle title="Market">Inference tokens for later delivery. Each listing is backed by 110% of its price in locked USDC, and pays the buyer, up to what it paid, if the provider misses the date and its dispute window.</PageTitle>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-4">
@@ -238,7 +238,7 @@ export default function Market() {
 
           <Panel className="p-4">
             <Label>Demo provider</Label>
-            <p className="mt-2 text-xs text-ink-300">Ask it to stake and list a new forward. The 4-minute one is short enough to watch a missed delivery get slashed.</p>
+            <p className="mt-2 text-xs text-ink-300">Ask it to stake and list a new forward. The 4-minute one has a 2-minute dispute window, short enough to watch a missed delivery get slashed.</p>
             <div className="mt-3 space-y-2">
               {listingKinds.map(([kind, label]) => (
                 <Button key={kind} variant="ghost" className="num w-full !justify-start !rounded-md !px-4 !text-left !text-xs" disabled={!!busy} onClick={() => void list(kind)}>{label}</Button>

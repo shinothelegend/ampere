@@ -103,7 +103,30 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   return j as T;
 }
 
+export interface ContractProof {
+  name: "channel" | "bond" | "forward";
+  id: string;
+  onChain: string | null;
+  recorded: string;
+  released: string | null;
+  matches: boolean;
+  explorer: string;
+}
+
+export interface Proof {
+  network: string;
+  release: string | null;
+  releaseUrl: string | null;
+  checksumsUrl: string | null;
+  attestationsUrl: string;
+  workflowUrl: string;
+  sourceUrl: string;
+  contracts: ContractProof[];
+  checkedAt: number;
+}
+
 export const api = {
+  verify: () => request<Proof>("/verify"),
   config: () => request<Config>("/config"),
   clock: () => request<{ ledgerSecs: number }>("/clock"),
   events: () => request<{ events: ChainEvent[] }>("/events").then((r) => r.events),

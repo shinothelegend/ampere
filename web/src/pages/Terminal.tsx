@@ -26,6 +26,15 @@ interface Meter {
 
 type Mode = "prompt" | "part" | "rest" | "cheat";
 
+/** The one-click demo, step by step. Each step starts once the previous one's result has rendered. */
+type DemoStep = "account" | "channel" | "stream" | "settle" | "done";
+const demoSteps: [DemoStep, string][] = [
+  ["account", "Fund a demo account"],
+  ["channel", "Deposit 1 USDC into a channel"],
+  ["stream", "Stream, signing every chunk"],
+  ["settle", "Claim the last signature on-chain"],
+];
+
 const examples = ["How is this stream paid for?", "What happens if I close this tab halfway through?", "Why would an agent buy tokens in advance?"];
 
 function useTypewriter(target: string) {
@@ -98,8 +107,9 @@ export default function Terminal() {
   const open = chain?.status[0] === "Open" && now !== null && Number(chain.deadline) > now;
   const price = BigInt(forward?.strikePerMillion ?? cfg.spotPerMillion);
 
-  async function run(mode: Mode) {
-    if (!channel) return;
+  async function run(mode: Mode): Promise<boolean> {
+    if (!channel) return false;
+    let ok = true;
     stop.current = false;
     setRunning(true);
     setError(null); setRefused(null); setOutstanding(null); setClaim(null);
@@ -150,6 +160,7 @@ export default function Terminal() {
         res = await api.infer({ session: res.session, state });
       }
     } catch (e) {
+      ok = false;
       if (e instanceof HttpError && e.status === 402 && e.owed && BigInt(e.owed) > BigInt(current.state?.spent ?? 0)) {
         setOutstanding(BigInt(e.owed));
       } else {
@@ -159,6 +170,7 @@ export default function Terminal() {
       setStored(loadChannels(cfg));
       setRunning(false);
     }
+    return ok;
   }
 
   async function payOutstanding() {
@@ -169,8 +181,8 @@ export default function Terminal() {
     setOutstanding(null);
   }
 
-  async function openSpot() {
-    if (!wallet.address) return;
+  async function openSpot(): Promise<string | null> {
+    if (!wallet.address) return null;
     setBusy("Opening a 1 USDC channel on testnet");
     setError(null);
     try {
@@ -183,26 +195,65 @@ export default function Terminal() {
       saveChannel(cfg, ch);
       setStored(loadChannels(cfg));
       setParams({ channel: ch.id });
+      return ch.id;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return null;
     } finally {
       setBusy(null);
     }
   }
 
-  async function settle() {
-    if (!channel?.state) return;
+  async function settle(): Promise<boolean> {
+    if (!channel?.state) return false;
     setBusy("Provider is submitting your last signature");
     setError(null);
     try {
       setClaim(await api.claim(channel.id, channel.state));
       await Promise.all([refreshChain(), forwards.refresh(), wallet.refreshBalance()]);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setBusy(null);
     }
   }
+
+  // ---- the whole demo in one click ----
+  const [demo, setDemo] = useState<DemoStep | null>(null);
+  const [demoChannel, setDemoChannel] = useState<string | null>(null);
+  const demoRunning = useRef<DemoStep | null>(null);
+  useEffect(() => {
+    if (!demo || demo === "done" || demoRunning.current || wallet.busy || busy || running) return;
+    const step = demo;
+    const go = (job: Promise<boolean>, next: DemoStep) => {
+      demoRunning.current = step;
+      void job.then((ok) => {
+        demoRunning.current = null;
+        setDemo(ok ? next : null);
+      });
+    };
+    if (step === "account") {
+      if (wallet.address) setDemo("channel");
+      else go(wallet.connectDemo().then(() => true, () => false), "channel");
+    } else if (step === "channel") {
+      if (!wallet.address) {
+        setDemo(null); // the demo account could not be created; wallet.error says why
+        return;
+      }
+      go(openSpot().then((id) => (setDemoChannel(id), id !== null)), "stream");
+    } else if (step === "stream") {
+      if (channel?.id === demoChannel) go(run("prompt"), "settle");
+    } else if (step === "settle") {
+      if (channel?.id === demoChannel && channel.state) go(settle(), "done");
+    }
+  });
+  const demoAt = demo ? (demo === "done" ? demoSteps.length : demoSteps.findIndex(([k]) => k === demo)) : -1;
+  const startDemo = () => {
+    setError(null);
+    setDemo(wallet.address ? "channel" : "account");
+  };
 
   async function closeForward() {
     if (!forward) return;
@@ -258,13 +309,40 @@ export default function Terminal() {
         Every chunk below is released against a signature made in this browser. Nothing touches the chain until you press settle.
       </PageTitle>
 
+      {demo && (
+        <Panel className="mb-4 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label>{demo === "done" ? "The whole demo, done on testnet" : "Running the whole demo"}</Label>
+            {demo === "done" && <Button variant="ghost" className="!min-h-9 !px-4 !text-xs" onClick={() => setDemo(null)}>Dismiss</Button>}
+          </div>
+          <ol className="mt-3 grid gap-2 sm:grid-cols-4">
+            {demoSteps.map(([k, label], i) => {
+              const state = i < demoAt ? "done" : i === demoAt ? "now" : "next";
+              return (
+                <li key={k} aria-current={state === "now" ? "step" : undefined}
+                  className={`flex items-center gap-2 rounded-md border px-3 py-2 text-xs ${state === "done" ? "border-lilac-500/40 text-ink-100" : state === "now" ? "border-grape-500 text-ink-100" : "border-line text-ink-500"}`}>
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${state === "done" ? "bg-lilac-500" : state === "now" ? "animate-pulse bg-grape-400" : "bg-night-600"}`} />
+                  {label}
+                </li>
+              );
+            })}
+          </ol>
+          {demo === "done" && claim && (
+            <p className="mt-3 text-xs text-ink-300">
+              {meter.signatures} signatures paid for {meter.tokens} tokens off-chain; one transaction moved {usdc(claim.paid)} USDC to the provider: <TxLink hash={claim.claimTx} />. Try to underpay next, or score the provider.
+            </p>
+          )}
+        </Panel>
+      )}
+
       {!wallet.address ? (
         <Panel>
           <Empty title="No wallet connected" art="bolt">
             You need a testnet account to open a payment channel. A demo account takes about 20 seconds.
             <div className="mt-5 flex flex-wrap justify-center gap-3">
-              <Button disabled={!!wallet.busy} onClick={() => void wallet.connectDemo()}>{wallet.busy ?? "Use a demo account"}</Button>
-              <Button variant="ghost" disabled={!!wallet.busy} onClick={() => void wallet.connectFreighter()}>Connect Freighter</Button>
+              <Button disabled={!!wallet.busy || !!demo} onClick={startDemo}>{demo ? "Running the demo" : "Run the whole demo"}</Button>
+              <Button variant="ghost" disabled={!!wallet.busy || !!demo} onClick={() => void wallet.connectDemo()}>{wallet.busy && !demo ? wallet.busy : "Just a demo account"}</Button>
+              <Button variant="ghost" disabled={!!wallet.busy || !!demo} onClick={() => void wallet.connectFreighter()}>Connect Freighter</Button>
             </div>
             {wallet.error && <div className="mt-4"><ErrorNote>{wallet.error}</ErrorNote></div>}
           </Empty>
@@ -274,7 +352,8 @@ export default function Terminal() {
           <Empty title="Open your first channel" art="coins">
             Deposit 1 demo USDC into a payment channel with the provider and pay as you go, or buy a forward and draw tokens at its strike.
             <div className="mt-5 flex flex-wrap justify-center gap-3">
-              <Button disabled={!!busy} onClick={() => void openSpot()}>{busy ?? "Open a 1 USDC channel"}</Button>
+              <Button disabled={!!busy || !!demo} onClick={() => void openSpot()}>{busy ?? "Open a 1 USDC channel"}</Button>
+              <Button variant="ghost" disabled={!!busy || !!demo} onClick={startDemo}>Run the whole demo</Button>
               <Link to="/market" className="inline-flex min-h-11 items-center rounded-full border border-line-strong bg-night-900/60 px-5 text-sm font-semibold hover:border-grape-400">Buy a forward instead</Link>
             </div>
             {error && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
@@ -322,8 +401,9 @@ export default function Terminal() {
                     <Button variant="ghost" onClick={() => { stop.current = true; }}>Stop</Button>
                   ) : (
                     <>
-                      <Button disabled={!open || !prompt.trim() || !!busy} onClick={() => void run("prompt")}>Run</Button>
-                      <Button variant="danger" disabled={!open || !prompt.trim() || !!busy} onClick={() => void run("cheat")}>Try to underpay</Button>
+                      <Button disabled={!open || !prompt.trim() || !!busy || !!demo} onClick={() => void run("prompt")}>Run</Button>
+                      <Button variant="danger" disabled={!open || !prompt.trim() || !!busy || !!demo} onClick={() => void run("cheat")}>Try to underpay</Button>
+                      <Button variant="ghost" disabled={!!busy || (!!demo && demo !== "done")} onClick={startDemo} title="Opens a fresh 1 USDC channel, streams an answer and settles it">Run the whole demo</Button>
                     </>
                   )}
                 </div>

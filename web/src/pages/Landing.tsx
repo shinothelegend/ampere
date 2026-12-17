@@ -7,6 +7,7 @@ import { TokenField, WORD_RATIO, bolt, dust, hourglass, shield, word, type Shape
 import { api, usePolled } from "../lib/api";
 import { describe } from "../lib/events";
 import { ago, tokens, usdc } from "../lib/format";
+import { Verified } from "../components/Verified";
 
 // Each shape fills the element with the matching data-shape, so the layout below places it.
 const storyShapes: Shape[] = [word("AMPERE", "hero-word"), bolt("right", "art-stream"), hourglass("left", "art-forward"), shield("right", "art-slash")];
@@ -243,6 +244,10 @@ export function Landing() {
       <div className={frame}>
         <Sides />
         <SoFar />
+        <section className="mb-16 md:mb-28">
+          <Reveal><h2 className={headline}>Check the code <Script>yourself</Script></h2></Reveal>
+          <Verified className="mt-8" />
+        </section>
       </div>
       <Finale />
     </div>
