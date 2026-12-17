@@ -9,7 +9,7 @@
  * The record has to be shared by every server instance, or an old signature
  * could be replayed against an instance that has not seen the channel. With
  * `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or Vercel KV's
- * `KV_REST_API_URL` / `KV_REST_API_TOKEN`) set, it lives in Redis and every
+ * `KV_REST_API_URL` / `KV_REST_API_TOKEN`, with or without a prefix) set, it lives in Redis and every
  * check-and-record is one atomic Lua script. Without them it lives in memory
  * and a local file, which is right for one process and is what `npm start` uses.
  *
@@ -217,9 +217,30 @@ export class RedisMeter implements MeterStore {
   }
 }
 
+/**
+ * The Redis REST URL and token, if any are set. Vercel's Upstash integration
+ * can put a custom prefix on the names (`STORAGE_KV_REST_API_URL`), so a
+ * prefixed pair counts too; the unprefixed names win when both exist.
+ */
+export function redisEnv(env: NodeJS.ProcessEnv = process.env): { url: string; token: string } | null {
+  const bases = ["UPSTASH_REDIS_REST", "KV_REST_API"];
+  const names = [
+    ...bases,
+    ...Object.keys(env)
+      .filter((k) => bases.some((b) => k.endsWith(`_${b}_URL`)))
+      .sort()
+      .map((k) => k.slice(0, -"_URL".length)),
+  ];
+  for (const n of names) {
+    const url = env[`${n}_URL`];
+    const token = env[`${n}_TOKEN`];
+    if (url && token) return { url: url.replace(/\/$/, ""), token };
+  }
+  return null;
+}
+
 export function meterFromEnv(scope: string, file: string | null): MeterStore {
-  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
-  if (url && token) return new RedisMeter(scope, url.replace(/\/$/, ""), token);
+  const redis = redisEnv();
+  if (redis) return new RedisMeter(scope, redis.url, redis.token);
   return new LocalMeter(scope, file);
 }

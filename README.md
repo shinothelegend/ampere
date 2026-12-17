@@ -298,7 +298,7 @@ Then add `LLM_API_KEY` and a KV store from [Optional settings](#optional-setting
 | Contract unit tests | `cd contracts && stellar contract build && cargo test --workspace` | channel 34, bond 28, forward 24 |
 | Contract integration tests on the real compiled WASM of all three | same | 12, including keeper claims, dispute windows and griefing by refusing to sign |
 | Lints | `cd contracts && cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| Backend: provider signatures, sessions, keeper races, and the meter on both stores (the Redis Lua scripts run in a Lua VM behind a fake Upstash server) | `npm --prefix indexer test` | 31 |
+| Backend: provider signatures, sessions, keeper races, and the meter on both stores (the Redis Lua scripts run in a Lua VM behind a fake Upstash server) | `npm --prefix indexer test` | 32 |
 | End to end against live testnet | `npm start`, then `cd indexer && npx tsx src/e2e.ts` | list, buy, stream, underpay refused, signature replay refused, claim, receipt |
 | The deployment is on testnet and runs the released code | `npm run verify` | network passphrase, on-chain WASM equals the release, demo USDC, recent events on Horizon |
 | A brand-new account pays, checked on-chain | `npm start`, then `npm run verify:live` | stream and claim read back from the chain; forged, overdrawn and replayed claims rejected; a stranger's keeper earns the bounty; stock x402 and MPP clients pay |

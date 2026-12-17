@@ -14,7 +14,7 @@ Updated 2026-12-17. Hackathon deadline: **2026-12-29 12:00 UTC-8**.
     - Built and attested by GitHub Actions (`gh attestation verify` passes).
     - A local rebuild is byte-identical.
     - Deployed to testnet from that release, with a 1% keeper bounty.
-- **Backend** (`indexer/`), 31 unit tests:
+- **Backend** (`indexer/`), 32 unit tests:
   - provider API with an optional real LLM (`LLM_API_KEY`)
   - atomic meter (Upstash or Vercel KV via Lua, or a file)
   - keeper loop: claims, settles forwards, expires unsold listings

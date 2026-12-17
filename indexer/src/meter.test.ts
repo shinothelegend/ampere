@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error fengari ships no types
 import fengari from "fengari";
-import { LocalMeter, PaymentRequired, RedisMeter, Superseded, type Charge, type MeterStore } from "./meter.js";
+import { LocalMeter, PaymentRequired, RedisMeter, Superseded, redisEnv, type Charge, type MeterStore } from "./meter.js";
 
 const state = (spent: bigint) => ({ spent: spent.toString(), nonce: "1", epochMs: "1", sig: "ab" });
 const charge = (m: MeterStore, id: string, signed: bigint, expected: bigint | null, newOwed: bigint, paid = 0n) =>
@@ -205,4 +205,18 @@ suite("redis meter (Upstash REST, real Lua script)", (scope) => new RedisMeter(s
 
 test("the redis meter fails loudly with a wrong token", async () => {
   await assert.rejects(new RedisMeter("Z", url, "nope").owed("1", 0n), /meter store: Unauthorized/);
+});
+
+test("redis settings are found with or without a Vercel prefix", () => {
+  assert.equal(redisEnv({}), null);
+  assert.equal(redisEnv({ KV_REST_API_URL: "https://a" }), null);
+  assert.deepEqual(redisEnv({ KV_REST_API_URL: "https://a/", KV_REST_API_TOKEN: "t" }), { url: "https://a", token: "t" });
+  assert.deepEqual(redisEnv({ STORAGE_KV_REST_API_URL: "https://p", STORAGE_KV_REST_API_TOKEN: "pt", STORAGE_KV_REST_API_READ_ONLY_TOKEN: "ro" }), {
+    url: "https://p",
+    token: "pt",
+  });
+  assert.deepEqual(
+    redisEnv({ UPSTASH_REDIS_REST_URL: "https://u", UPSTASH_REDIS_REST_TOKEN: "ut", X_KV_REST_API_URL: "https://x", X_KV_REST_API_TOKEN: "xt" }),
+    { url: "https://u", token: "ut" },
+  );
 });
