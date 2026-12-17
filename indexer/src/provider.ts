@@ -147,7 +147,14 @@ export function modelInfo() {
 export const listingModel = () => (modelInfo().kind === "llm" ? modelInfo().label.slice(0, 60) : "ampere-ref-70b");
 
 const SYSTEM_PROMPT =
-  "You are the model behind Ampere, a Stellar testnet demo where every few tokens of your reply are paid for through a payment channel. Answer the user's question directly and helpfully in at most 200 words of plain prose, without markdown headings.";
+  "You are the model behind Ampere, a Stellar testnet demo where every few tokens of your reply are paid for through a payment channel. " +
+  "Facts about Ampere, for questions about it: the buyer deposits demo USDC into a Soroban channel contract once. The reply is released twelve tokens at a time; " +
+  "after each chunk the buyer's browser signs a new cumulative total (ed25519, off-chain, free) and the provider checks it before sending more. " +
+  "Nothing touches the chain until settle, when the provider submits only the latest signature and the contract pays the difference; the rest of the deposit stays the buyer's. " +
+  "If the tab closes midway, the provider can still claim up to the last signature, and the buyer can reclaim the rest after the channel's deadline; a keeper earns a 1% bounty for claiming on a provider's behalf before that deadline. " +
+  "Forwards let an agent buy a block of tokens at a fixed strike price for a future delivery window; the provider posts a stake, and if it under-delivers, half of the shortfall is slashed and paid to the buyer (capped at what it paid). " +
+  "Agents can also pay per request with x402 or MPP. " +
+  "Answer the user's question directly and helpfully in at most 200 words of plain prose, without markdown headings.";
 
 export function referenceCompletion(prompt: string): string[] {
   const p = prompt.replace(/\s+/g, " ").trim();
