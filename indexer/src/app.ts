@@ -4,7 +4,8 @@ import { cors } from "hono/cors";
 import { StrKey } from "@stellar/stellar-sdk";
 import { dep, keyFor, ledgerNow, payUsdc } from "./chain.js";
 import { getEvents, getForwards, getProviders } from "./indexer.js";
-import { x402Complete } from "./x402.js";
+import { x402Complete, X402_PRICE } from "./x402.js";
+import { proof } from "./proof.js";
 import { mppComplete } from "./mpp.js";
 import { keeperBountyBps, keeperStatus, pendingClaims, runKeeper, type KeeperAction } from "./keeper.js";
 import {
@@ -76,6 +77,20 @@ app.post("/provider/settle", async (c) => {
   const b = await c.req.json<Record<string, unknown>>();
   return c.json(await settle(channelId(b.forwardId)));
 });
+// ---- proof: what runs on-chain against what was released ----
+
+app.get("/verify", async (c) => c.json(await proof()));
+
+// ---- standards: x402 ----
+
+app.get("/standards", (c) =>
+  c.json({
+    x402: { endpoint: "/api/x402/complete", method: "POST", scheme: "exact", network: "stellar:testnet", price: X402_PRICE, asset: dep.usdc.contract, payTo: dep.accounts.provider },
+    mpp: { endpoint: "/api/mpp/complete", method: "POST", paymentMethod: "stellar", intent: "charge", price: "0.01", asset: dep.usdc.contract, recipient: dep.accounts.provider },
+    channel: { endpoint: "/api/provider/infer", contract: dep.contracts.channel, keeper: "/api/keeper" },
+  }),
+);
+
 // ---- standards: x402 ----
 
 app.post("/x402/complete", (c) => x402Complete(c));
