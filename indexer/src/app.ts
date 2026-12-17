@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import { StrKey } from "@stellar/stellar-sdk";
 import { dep, keyFor, ledgerNow, payUsdc } from "./chain.js";
 import { getEvents, getForwards, getProviders } from "./indexer.js";
+import { keeperBountyBps, keeperStatus, pendingClaims, runKeeper, type KeeperAction } from "./keeper.js";
 import {
   ApiError, SPOT_PER_MILLION, claim, continueInference, createListing, isListingKind,
   modelInfo, settle, startInference, type SignedState,
@@ -73,6 +74,23 @@ app.post("/provider/settle", async (c) => {
   const b = await c.req.json<Record<string, unknown>>();
   return c.json(await settle(channelId(b.forwardId)));
 });
+// ---- keeper ----
+
+app.get("/keeper", async (c) =>
+  c.json({ ...keeperStatus(), bountyBps: await keeperBountyBps(), channelContract: dep.contracts.channel, pending: await pendingClaims() }),
+);
+
+let lastPass: { at: number; actions: KeeperAction[] } | null = null;
+const keeperRun = async (force: boolean) => {
+  // Anyone may trigger a pass (it only does what the contracts allow), but not more than every 15 seconds.
+  if (lastPass && Date.now() - lastPass.at < 15_000) return { ran: false, ...lastPass };
+  const actions = await runKeeper(force);
+  lastPass = { at: Date.now(), actions };
+  return { ran: true, ...lastPass };
+};
+app.post("/keeper/run", async (c) => c.json(await keeperRun(c.req.query("force") === "1")));
+app.get("/keeper/run", async (c) => c.json(await keeperRun(false))); // Vercel cron
+
 app.post("/provider/list", async (c) => {
   const b = await c.req.json<Record<string, unknown>>();
   if (!isListingKind(b.kind)) throw new ApiError("kind must be flash, hour, day or month");

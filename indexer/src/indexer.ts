@@ -135,6 +135,8 @@ export interface ForwardView {
   tokensDelivered: string;
   strikePerMillion: string;
   deliveryEpoch: number;
+  /** Seconds after the delivery epoch before a short delivery can be slashed. */
+  disputeSecs: number;
   notional: string;
   stake: string;
   channelId: string | null;
@@ -146,7 +148,7 @@ export interface ForwardView {
 interface RawForward {
   id: bigint; provider: string; buyer: string | null | undefined; model_id: string;
   tokens_committed: bigint; tokens_delivered: bigint; strike_per_million: bigint;
-  delivery_epoch: bigint; notional: bigint; stake: bigint; channel_id: bigint | null | undefined;
+  delivery_epoch: bigint; dispute_secs: bigint; notional: bigint; stake: bigint; channel_id: bigint | null | undefined;
   status: string[];
 }
 
@@ -166,6 +168,7 @@ export async function readForward(id: bigint | number): Promise<ForwardView> {
     tokensDelivered: f.tokens_delivered.toString(),
     strikePerMillion: f.strike_per_million.toString(),
     deliveryEpoch: Number(f.delivery_epoch),
+    disputeSecs: Number(f.dispute_secs),
     notional: f.notional.toString(),
     stake: f.stake.toString(),
     channelId: f.channel_id === null || f.channel_id === undefined ? null : f.channel_id.toString(),

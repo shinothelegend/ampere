@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/*.test.ts",
     "verify": "tsx src/verify.ts",
+    "keeper": "tsx src/keeper-cli.ts",
     "build": "esbuild src/vercel.ts --bundle --platform=node --format=esm --outfile=dist/handler.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
   },
   "dependencies": {
@@ -18,6 +19,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
+    "fengari": "^0.1.4",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }

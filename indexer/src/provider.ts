@@ -14,17 +14,18 @@ import {
   read, sAddr, sBytes, sI128, sStr, sU64,
 } from "./chain.js";
 import { getForwards, invalidateForwards, readForward } from "./indexer.js";
-import { Meter, PaymentRequired, Superseded } from "./meter.js";
+import { PaymentRequired, Superseded, meterFromEnv } from "./meter.js";
 
-const meter = new Meter(
+/** Shared by every server instance when Redis is configured; see meter.ts. */
+export const meter = meterFromEnv(
   CHANNEL,
   join(process.env.VERCEL ? tmpdir() : join(dirname(fileURLToPath(import.meta.url)), "../data"), "owed.json"),
 );
 
 /** Run a meter check, turning its refusals into HTTP errors. */
-function metered<T>(check: () => T): T {
+async function metered<T>(check: Promise<T>): Promise<T> {
   try {
-    return check();
+    return await check;
   } catch (e) {
     if (e instanceof PaymentRequired) throw new ApiError(e.message, 402, e.owed.toString());
     if (e instanceof Superseded) throw new ApiError(e.message, 409);
@@ -135,9 +136,15 @@ const completions = new Map<string, { words: string[]; exp: number }>();
 
 export function modelInfo() {
   return process.env.LLM_API_KEY
-    ? { kind: "llm" as const, label: process.env.LLM_MODEL ?? "llama-3.3-70b-versatile" }
-    : { kind: "reference" as const, label: "reference-generator (deterministic, not an LLM)" };
+    ? { kind: "llm" as const, label: process.env.LLM_MODEL ?? "llama-3.3-70b-versatile", base: process.env.LLM_BASE_URL ?? "https://api.groq.com/openai/v1" }
+    : { kind: "reference" as const, label: "reference-generator (deterministic, not an LLM)", base: null };
 }
+
+/** The model id written into new forward listings. */
+export const listingModel = () => (modelInfo().kind === "llm" ? modelInfo().label.slice(0, 60) : "ampere-ref-70b");
+
+const SYSTEM_PROMPT =
+  "You are the model behind Ampere, a Stellar testnet demo where every few tokens of your reply are paid for through a payment channel. Answer the user's question directly and helpfully in at most 200 words of plain prose, without markdown headings.";
 
 export function referenceCompletion(prompt: string): string[] {
   const p = prompt.replace(/\s+/g, " ").trim();
@@ -149,14 +156,27 @@ async function completionFor(id: string, prompt: string): Promise<string[]> {
   if (modelInfo().kind === "reference") return referenceCompletion(prompt);
   const hit = completions.get(id);
   if (hit) return hit.words;
-  const res = await fetch(`${process.env.LLM_BASE_URL ?? "https://api.groq.com/openai/v1"}/chat/completions`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${process.env.LLM_API_KEY}` },
-    body: JSON.stringify({ model: modelInfo().label, max_tokens: 400, messages: [{ role: "user", content: prompt }] }),
-  });
-  if (!res.ok) throw new ApiError(`upstream model returned ${res.status}`, 409);
-  const j = (await res.json()) as { choices: { message: { content: string } }[] };
-  const words = (j.choices[0]?.message.content ?? "").split(" ");
+  const model = modelInfo();
+  let res: Response;
+  try {
+    res = await fetch(`${model.base}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${process.env.LLM_API_KEY}` },
+      body: JSON.stringify({
+        model: model.label,
+        max_tokens: 400,
+        temperature: 0.4,
+        messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: prompt }],
+      }),
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    throw new ApiError("the model did not answer in time, try again", 409);
+  }
+  if (!res.ok) throw new ApiError(`the model returned HTTP ${res.status}`, 409);
+  const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const words = (j.choices?.[0]?.message?.content ?? "").trim().split(" ").filter((w) => w !== "");
+  if (words.length === 0) throw new ApiError("the model returned an empty reply", 409);
   for (const [k, v] of completions) if (v.exp < Date.now()) completions.delete(k);
   completions.set(id, { words, exp: Date.now() + 600_000 });
   return words;
@@ -188,16 +208,18 @@ export async function startInference(channelId: bigint, prompt: string, state: S
   const ch = await loadChannel(channelId);
   if (ch.status[0] !== "Open") throw new ApiError(`channel #${channelId} is ${ch.status[0].toLowerCase()}`, 409);
   if (Number(ch.deadline) <= (await ledgerNow())) throw new ApiError(`channel #${channelId} is past its deadline`, 409);
-  if (!state) throw new ApiError("sign the channel's current total to start a run", 402, meter.owed(channelId.toString(), ch.paid).toString());
+  if (!state) throw new ApiError("sign the channel's current total to start a run", 402, (await meter.owed(channelId.toString(), ch.paid)).toString());
   const { spent: signed } = verifyState(channelId, ch.commitment_key, state);
   if (signed > ch.deposit) throw new ApiError("signed state exceeds the channel deposit", 402);
   const { price } = await priceFor(channelId);
   const id = randomBytes(9).toString("base64url");
   const words = batch ? [] : await completionFor(id, prompt);
 
-  // No awaits from here to `serve`: the check and the new record must be atomic.
+  // A quick refusal before any work; `serve` repeats the check atomically with the record.
   const ch_ = channelId.toString();
-  const base = metered(() => meter.open(ch_, ch.paid, signed));
+  const owedNow = await meter.owed(ch_, ch.paid);
+  if (signed < owedNow) throw new ApiError(new PaymentRequired(signed, owedNow).message, 402, owedNow.toString());
+  const base = signed;
   const session: Session = { ch: ch_, price: price.toString(), base: base.toString(), served: 0, total: words.length, prompt, id, exp: Date.now() + 600_000 };
   if (batch) {
     const room = ((ch.deposit - base) * LOT) / price;
@@ -208,12 +230,21 @@ export async function startInference(channelId: bigint, prompt: string, state: S
   } else if (base + costOf(BigInt(words.length), price) > ch.deposit) {
     throw new ApiError("the channel deposit cannot cover another completion", 402);
   }
-  return serve(session, words);
+  return serve(session, words, { paid: ch.paid, signed, expected: null, state });
 }
 
-function serve(s: Session, words: string[]): InferResponse {
+/**
+ * Cut the next chunk, then in one atomic step check that `signed` covers
+ * everything served before it (and that no newer run took the channel over)
+ * and record what is owed once it is served. Only then is the chunk returned.
+ */
+async function serve(s: Session, words: string[], c: { paid: bigint; signed: bigint; expected: bigint | null; state: SignedState }): Promise<InferResponse> {
   const res = nextChunk(s, words);
-  meter.record(s.ch, BigInt(res.owed));
+  const { spent, nonce, epochMs, sig } = c.state;
+  await metered(meter.charge({
+    channelId: s.ch, paidOnChain: c.paid, signed: c.signed, expected: c.expected,
+    newOwed: BigInt(res.owed), state: { spent, nonce, epochMs, sig: sig.toLowerCase() },
+  }));
   return res;
 }
 
@@ -225,8 +256,7 @@ export async function continueInference(token: string, state: SignedState): Prom
   const v = verifyState(channelId, ch.commitment_key, state);
   if (v.spent > ch.deposit) throw new ApiError("signed state exceeds the channel deposit", 402);
   const words = s.block ? [] : await completionFor(s.id, s.prompt);
-  metered(() => meter.resume(s.ch, ch.paid, owed, v.spent));
-  return serve(s, words);
+  return serve(s, words, { paid: ch.paid, signed: v.spent, expected: owed, state });
 }
 
 function nextChunk(s: Session, words: string[]): InferResponse {
@@ -284,17 +314,20 @@ export async function settle(forwardId: bigint) {
   if (f.status !== "Sold" && f.status !== "Delivered") throw new ApiError(`forward #${forwardId} is ${f.status.toLowerCase()}, nothing to settle`, 409);
   const full = BigInt(f.paid) >= BigInt(f.notional);
   const now = await ledgerNow();
+  const disputeEnd = f.deliveryEpoch + f.disputeSecs;
   if (!full && now <= f.deliveryEpoch) throw new ApiError(`delivery window is still open for ${f.deliveryEpoch - now}s`, 409);
+  if (!full && now <= disputeEnd) throw new ApiError(`the dispute window is open for another ${disputeEnd - now}s; the provider can still land signatures it holds`, 409);
   const r = await invoke("provider", FORWARD, "settle_forward", [sU64(forwardId)]);
   invalidateForwards();
   return { settleTx: r.hash, forward: await readForward(forwardId) };
 }
 
+/** `dispute` is the window after delivery before a short delivery can be slashed. */
 const listingKinds = {
-  flash: { seconds: 240, lots: 1n, strike: USDC * 2n },
-  hour: { seconds: 3600, lots: 2n, strike: (USDC * 9n) / 5n },
-  day: { seconds: 86_400, lots: 5n, strike: (USDC * 3n) / 2n },
-  month: { seconds: 30 * 86_400, lots: 10n, strike: (USDC * 6n) / 5n },
+  flash: { seconds: 240, dispute: 120, lots: 1n, strike: USDC * 2n },
+  hour: { seconds: 3600, dispute: 600, lots: 2n, strike: (USDC * 9n) / 5n },
+  day: { seconds: 86_400, dispute: 3600, lots: 5n, strike: (USDC * 3n) / 2n },
+  month: { seconds: 30 * 86_400, dispute: 86_400, lots: 10n, strike: (USDC * 6n) / 5n },
 } as const;
 export type ListingKind = keyof typeof listingKinds;
 export const isListingKind = (k: unknown): k is ListingKind => typeof k === "string" && k in listingKinds;
@@ -303,7 +336,7 @@ export async function createListing(kind: ListingKind) {
   const now = await ledgerNow();
   const open = (await getForwards()).filter((f) => f.status === "Listed" && f.deliveryEpoch > now);
   if (open.length >= 24) throw new ApiError("the demo provider already has 24 open listings, buy one of those", 429);
-  const { seconds, lots, strike } = listingKinds[kind];
+  const { seconds, dispute, lots, strike } = listingKinds[kind];
   const provider = keyFor("provider").publicKey();
   const stake = (lots * strike * 11n) / 10n;
   const acct = await read<{ total: bigint; locked: bigint }>(BOND, "bond_of", [sAddr(provider)]);
@@ -311,7 +344,7 @@ export async function createListing(kind: ListingKind) {
     await invoke("provider", BOND, "post_bond", [sAddr(provider), sI128(stake + 200n * USDC)]);
   }
   const r = await invoke<bigint>("provider", FORWARD, "list_forward", [
-    sAddr(provider), sStr("ampere-ref-70b"), sU64(lots * LOT), sI128(strike), sU64(now + seconds),
+    sAddr(provider), sStr(listingModel()), sU64(lots * LOT), sI128(strike), sU64(now + seconds), sU64(dispute),
   ]);
   invalidateForwards();
   return { listTx: r.hash, forwardId: r.value.toString() };

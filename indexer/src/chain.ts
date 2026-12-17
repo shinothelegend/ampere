@@ -23,7 +23,7 @@ export const { channel: CHANNEL, bond: BOND, forward: FORWARD } = dep.contracts;
 export const USDC = 10_000_000n;
 export const LOT = 1_000_000n;
 
-type Role = "provider" | "faucet";
+type Role = "provider" | "faucet" | "keeper";
 const keys = new Map<Role, Keypair>();
 
 /** Secret from `<ROLE>_SECRET`, else (local dev) from the Stellar CLI keystore. */
