@@ -10,7 +10,7 @@ Copy into the BUIDL form.
 
 **Live demo:** https://ampere-black.vercel.app
 
-**Demo video:** `docs/demo/ampere-demo.mp4`, a 2:47 narrated walkthrough recorded on the live site against testnet: the one-click demo, a real model answering, the underpay refusal, the verified build and the slash and payout feed (upload to YouTube or attach)
+**Demo video:** https://youtu.be/k_WtxlCISS0, a 2:47 narrated walkthrough recorded on the live site against testnet: the one-click demo, a real model answering, the underpay refusal, the verified build and the slash and payout feed. The same file is in the repo at `docs/demo/ampere-demo.mp4`
 
 **Promo video:** `docs/demo/ampere-promo.mp4`, 55 seconds
 

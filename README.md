@@ -15,7 +15,7 @@ If a provider fails to deliver, its stake pays you. All of it settles on **Stell
 [![x402 and MPP](https://img.shields.io/badge/agents-x402%20%2B%20MPP-9333ea?style=for-the-badge)](#for-agents-x402-and-mpp)
 [![Verify it yourself](https://img.shields.io/badge/verify-on--chain-c084fc?style=for-the-badge)](docs/VERIFY.md)
 
-[**Open the live app**](https://ampere-black.vercel.app) · [**Watch the 55-second promo**](docs/demo/ampere-promo.mp4) · [**Watch the narrated walkthrough (2:47)**](docs/demo/ampere-demo.mp4) · [**Check it on-chain yourself**](docs/VERIFY.md) · [**Deploy your own**](#deploy-to-vercel)
+[**Open the live app**](https://ampere-black.vercel.app) · [**Watch the 55-second promo**](docs/demo/ampere-promo.mp4) · [**Watch the walkthrough on YouTube (2:47)**](https://youtu.be/k_WtxlCISS0) · [**Check it on-chain yourself**](docs/VERIFY.md) · [**Deploy your own**](#deploy-to-vercel)
 
 </div>
 

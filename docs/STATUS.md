@@ -40,8 +40,9 @@ Done on Dec 17: `LLM_API_KEY` (Groq) and Upstash Redis are set in Vercel.
 
 Also done on Dec 17: `docs/demo/ampere-demo.mp4` was re-recorded on the live site with a voiceover (2:47).
 
-1. Upload the demo video to YouTube, then add the link to the README and `docs/SUBMISSION.md`.
-2. Submit on DoraHacks using `docs/SUBMISSION.md`.
+Also done on Dec 17: the walkthrough is on YouTube at https://youtu.be/k_WtxlCISS0, linked from the README and `docs/SUBMISSION.md`.
+
+1. Submit on DoraHacks using `docs/SUBMISSION.md`.
 
 ## Known gaps (all stated in the README)
 
