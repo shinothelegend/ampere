@@ -154,7 +154,7 @@ const SYSTEM_PROMPT =
   "If the tab closes midway, the provider can still claim up to the last signature, and the buyer can reclaim the rest after the channel's deadline; a keeper earns a 1% bounty for claiming on a provider's behalf before that deadline. " +
   "Forwards let an agent buy a block of tokens at a fixed strike price for a future delivery window; the provider posts a stake, and if it under-delivers, half of the shortfall is slashed and paid to the buyer (capped at what it paid). " +
   "Agents can also pay per request with x402 or MPP. " +
-  "Answer the user's question directly and helpfully in at most 200 words of plain prose, without markdown headings.";
+  "Answer the user's question directly and helpfully in at most 200 words of plain prose: one or two short paragraphs, no markdown, no bold, no headings and no lists.";
 
 export function referenceCompletion(prompt: string): string[] {
   const p = prompt.replace(/\s+/g, " ").trim();
@@ -198,7 +198,9 @@ async function completionFor(id: string, prompt: string): Promise<string[]> {
     throw new ApiError(`the model returned HTTP ${res.status}${why ? `: ${why.slice(0, 160)}` : ""}`, 409);
   }
   const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const words = (j.choices?.[0]?.message?.content ?? "").trim().split(" ").filter((w) => w !== "");
+  // The terminal shows plain text, so drop any markdown the model adds anyway.
+  const plain = (j.choices?.[0]?.message?.content ?? "").replace(/\*\*|__|`/g, "").replace(/^\s*(#{1,6}|[-*•]|\d+\.)\s+/gm, "");
+  const words = plain.trim().split(" ").filter((w) => w !== "");
   if (words.length === 0) throw new ApiError("the model returned an empty reply", 409);
   for (const [k, v] of completions) if (v.exp < Date.now()) completions.delete(k);
   completions.set(id, { words, exp: Date.now() + 600_000 });
