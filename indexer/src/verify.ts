@@ -6,7 +6,8 @@
  *
  * Read-only checks
  *   - the RPC and Horizon servers answer with the testnet passphrase (not mainnet)
- *   - each contract's on-chain WASM hash equals deployments/testnet.json and the local build
+ *   - each contract's on-chain WASM hash equals deployments/testnet.json, the GitHub release
+ *     that CI built and attested, and (if present) your own rebuild in release-local/
  *   - the USDC contract is the Stellar Asset Contract of the demo asset
  *   - each contract has emitted events recently, and those transactions are on Horizon
  *
@@ -15,6 +16,8 @@
  *   - it opens a payment channel on-chain, streams, and the provider claims through the API
  *   - balances, channel state and events are then read back from the chain, not from the API
  *   - forged, overdrawn and replayed claims are rejected by the contract itself
+ *   - a second stream is left unclaimed; a stranger's key lands it from the
+ *     provider's published states with claim_for and is paid the keeper bounty
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -96,17 +99,38 @@ info(`ledgers ${health.oldestLedger}..${health.latestLedger} are available on th
 
 section("2. Is the deployed code ours?");
 const contracts = { channel: CHANNEL, bond: BOND, forward: FORWARD } as const;
+const release = (dep as { release?: string }).release;
+const released = new Map<string, string>();
+if (release) {
+  const url = `https://github.com/shinothelegend/ampere/releases/download/${release}/SHA256SUMS`;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    for (const line of (await r.text()).trim().split("\n")) {
+      const [hash, file] = line.trim().split(/\s+\*?/);
+      const m = /^ampere-(\w+)\.wasm$/.exec(file ?? "");
+      if (m) released.set(m[1], hash);
+    }
+    info(`release ${release}: ${url}`);
+  } catch (e) {
+    fail(`could not read the ${release} release checksums (${(e as Error).message})`);
+  }
+}
 for (const [name, id] of Object.entries(contracts)) {
   try {
     const wasm = await server.getContractWasmByContractId(id);
     const onChain = createHash("sha256").update(wasm).digest("hex");
     const recorded = (dep.wasmSha256 as Record<string, string>)[name];
     check(onChain === recorded, `${name} ${id.slice(0, 8)}… runs WASM ${onChain.slice(0, 16)}…, as recorded`, `${name} on-chain WASM ${onChain} != recorded ${recorded}`);
-    const local = new URL(`../../contracts/target/wasm32v1-none/release/${name}.wasm`, import.meta.url);
-    if (existsSync(local)) {
+    if (released.size) {
+      check(released.get(name) === onChain, `${name}: on-chain WASM is the ${release} release asset GitHub Actions built and attested`, `${name}: on-chain WASM differs from the ${release} release (${released.get(name) ?? "missing"})`);
+    }
+    // `stellar contract build --out-dir release-local` writes <name>.wasm
+    const local = [`${name}.wasm`, `ampere-${name}.wasm`].map((f) => new URL(`../../release-local/${f}`, import.meta.url)).find((u) => existsSync(u));
+    if (local) {
       const built = createHash("sha256").update(readFileSync(local)).digest("hex");
-      check(built === onChain, `${name}: the local build is byte-identical to what is on-chain`, `${name}: local build ${built.slice(0, 16)}… differs from on-chain (rebuild with \`stellar contract build\`, or the deploy is stale)`);
-    } else info(`${name}: no local build to compare (run \`stellar contract build\` in contracts/)`);
+      check(built === onChain, `${name}: your own rebuild is byte-identical to what is on-chain`, `${name}: your rebuild ${built.slice(0, 16)}… differs from on-chain`);
+    } else info(`${name}: rebuild it yourself to compare: see "Reproduce the build" in docs/VERIFY.md`);
     info(link("contract", id));
   } catch (e) {
     fail(`${name} ${id}: not found on testnet (${(e as Error).message}). Testnet may have been reset: redeploy with scripts/deploy-testnet.sh`);
@@ -146,16 +170,22 @@ if (live) {
     const user = Keypair.random();
     const session = Keypair.random();
     const usdcBal = async (who: string) => BigInt((await simulate(dep.usdc.contract, "balance", [sAddr(who)])).value ?? 0n);
-    const send = async (build: (a: Account) => TransactionBuilder, soroban = false) => {
-      const acct = await server.getAccount(user.publicKey());
+    const sendAs = async (who: Keypair, build: (a: Account) => TransactionBuilder, soroban = false) => {
+      let acct: Account | null = null;
+      for (let i = 0; !acct; i++) {
+        // a just-funded account can take a ledger or two to reach the RPC
+        acct = await server.getAccount(who.publicKey()).catch((e) => (i < 10 ? null : Promise.reject(e)));
+        if (!acct) await new Promise((r) => setTimeout(r, 1500));
+      }
       let tx = build(acct).setTimeout(60).build();
       if (soroban) tx = await server.prepareTransaction(tx);
-      tx.sign(user);
+      tx.sign(who);
       const sent = await server.sendTransaction(tx);
       const done = await server.pollTransaction(sent.hash, { attempts: 40 });
       if (done.status !== "SUCCESS") throw new Error(`${sent.hash} ended as ${done.status}`);
       return { hash: sent.hash, value: done.returnValue ? scValToNative(done.returnValue) : undefined };
     };
+    const send = (build: (a: Account) => TransactionBuilder, soroban = false) => sendAs(user, build, soroban);
 
     const fb = await fetch(`https://friendbot.stellar.org/?addr=${user.publicKey()}`);
     check(fb.ok, `friendbot (testnet only) created ${user.publicKey()}`, `friendbot refused: ${fb.status}`);
@@ -171,7 +201,9 @@ if (live) {
     check(startBal === 1_000_000_000n, `chain says the new account holds ${Number(startBal) / 1e7} USDC`, `balance is ${startBal}`);
 
     const deposit = 10_000_000n; // 1 USDC
-    const clock = await json<{ ledgerSecs: number }>(`${API}/clock`);
+    let clock = await json<{ ledgerSecs: number }>(`${API}/clock`);
+    for (let i = 0; i < 3 && typeof clock.body.ledgerSecs !== "number"; i++) clock = await json(`${API}/clock`); // ride out an RPC blip
+    if (typeof clock.body.ledgerSecs !== "number") throw new Error(`the backend could not read the ledger clock: ${show(clock.body)}`);
     const open = await send((a) => new TransactionBuilder(a, { fee: "1000000", networkPassphrase: TESTNET }).addOperation(
       new Contract(CHANNEL).call("open", sAddr(user.publicKey()), sAddr(provider), sAddr(dep.usdc.contract), sBytes(session.rawPublicKey()), sI128(deposit), sU64(clock.body.ledgerSecs + 3600)),
     ), true);
@@ -220,6 +252,36 @@ if (live) {
       check(!!over.error, "claiming more than the deposit fails on-chain (Overdrawn)", "an overdrawn claim was accepted");
       const replay = await attempt(BigInt(state.spent), Number(state.nonce), Buffer.from(state.sig, "hex"));
       check(!!replay.error, "replaying the already-claimed signature fails on-chain (StaleNonce)", "a replayed claim was accepted");
+
+      section("7. Live: nobody presses settle, and a stranger's keeper gets the provider paid");
+      res = await infer({ channelId: channelId.toString(), prompt: "What happens if nobody claims?", state: sign(BigInt(state.spent), ++nonce) });
+      state = sign(BigInt(res.body.owed ?? state.spent), ++nonce);
+      while (res.status === 200 && !res.body.done) {
+        res = await infer({ session: res.body.session, state });
+        state = sign(BigInt(res.body.owed), ++nonce);
+      }
+      // the last chunk's signature reaches the provider with this final request
+      if (res.status === 200) res = await infer({ session: res.body.session, state });
+      const kq = await json<{ bountyBps: number; pending: { channelId: string; spent: string; nonce: string; epochMs: string; sig: string; unclaimed: string }[] }>(`${API}/keeper`);
+      const mine = kq.body.pending?.find((p) => p.channelId === channelId.toString());
+      check(!!mine, `GET /api/keeper publishes the unclaimed signed state (${mine?.unclaimed ?? "?"} stroops waiting, bounty ${kq.body.bountyBps / 100}%)`, `channel ${channelId} is not in /api/keeper: ${show(kq.body)}`);
+      if (mine) {
+        const keeper = Keypair.random();
+        await fetch(`https://friendbot.stellar.org/?addr=${keeper.publicKey()}`);
+        await sendAs(keeper, (a) => new TransactionBuilder(a, { fee: "10000", networkPassphrase: TESTNET }).addOperation(Operation.changeTrust({ asset: new Asset("USDC", dep.accounts.issuer) })));
+        const [provPre, keepPre] = [await usdcBal(provider), await usdcBal(keeper.publicKey())];
+        const landed = await sendAs(keeper, (a) => new TransactionBuilder(a, { fee: "1000000", networkPassphrase: TESTNET }).addOperation(
+          new Contract(CHANNEL).call("claim_for", sAddr(keeper.publicKey()), sU64(channelId), sI128(BigInt(mine.spent)), sU64(BigInt(mine.nonce)), sU64(BigInt(mine.epochMs)), sBytes(Buffer.from(mine.sig, "hex"))),
+        ), true);
+        await confirmTx(`a fresh account ${keeper.publicKey().slice(0, 6)}… landed it with claim_for`, landed.hash);
+        const unclaimed = BigInt(mine.unclaimed);
+        const bounty = (unclaimed * BigInt(kq.body.bountyBps)) / 10_000n;
+        const [provGain, keepGain] = [(await usdcBal(provider)) - provPre, (await usdcBal(keeper.publicKey())) - keepPre];
+        check(keepGain === bounty, `the keeper was paid its bounty, ${keepGain} stroops, by the contract`, `keeper gained ${keepGain}, expected ${bounty}`);
+        check(provGain === unclaimed - bounty, `the provider was paid the other ${provGain} stroops without signing anything`, `provider gained ${provGain}, expected ${unclaimed - bounty}`);
+        const after = await json<{ pending: { channelId: string }[] }>(`${API}/keeper`);
+        check(!after.body.pending.some((p) => p.channelId === channelId.toString()), "the state is no longer listed as claimable", "the claimed state is still listed");
+      }
     }
   }
 }
