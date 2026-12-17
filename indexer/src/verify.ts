@@ -18,7 +18,9 @@
  *   - forged, overdrawn and replayed claims are rejected by the contract itself
  *   - a second stream is left unclaimed; a stranger's key lands it from the
  *     provider's published states with claim_for and is paid the keeper bounty
+ *   - stock x402 and MPP clients each buy one completion with a USDC transfer
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import {
@@ -282,6 +284,32 @@ if (live) {
         const after = await json<{ pending: { channelId: string }[] }>(`${API}/keeper`);
         check(!after.body.pending.some((p) => p.channelId === channelId.toString()), "the state is no longer listed as claimable", "the claimed state is still listed");
       }
+    }
+  }
+}
+
+if (live) {
+  section("8. Live: stock x402 and MPP clients pay per request");
+  const tsx = new URL("../node_modules/tsx/dist/cli.mjs", import.meta.url);
+  for (const [name, script] of [["x402 (@x402/fetch + @x402/stellar)", "x402-agent.ts"], ["MPP charge (@stellar/mpp)", "mpp-agent.ts"]] as const) {
+    const run = () => execFileSync(process.execPath, [tsx.pathname.replace(/^\/(\w:)/, "$1"), new URL(script, import.meta.url).pathname.replace(/^\/(\w:)/, "$1"), "Say hello"], {
+      env: { ...process.env, API }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180_000,
+    });
+    try {
+      let out: string;
+      try {
+        out = run();
+      } catch (e) {
+        info(`${name}: first try failed (${String((e as { stderr?: string }).stderr ?? e).split("\n").find((l) => /Error/.test(l))?.trim() ?? "see stderr"}), retrying once`);
+        out = run();
+      }
+      const got402 = /without payment: HTTP 402/.test(out);
+      const tx = /\/tx\/([0-9a-f]{64})/.exec(out)?.[1];
+      check(got402 && /with payment: HTTP 200/.test(out) && !!tx, `${name}: 402 without payment, 200 after paying 0.01 USDC`, `${name} failed:\n${out}`);
+      if (tx) await confirmTx(`  ${name} payment`, tx);
+    } catch (e) {
+      const err = String((e as { stderr?: string }).stderr || (e as Error).message);
+      fail(`${name} client failed twice: ${err.split("\n").filter((l) => /Error|error:/.test(l)).slice(0, 3).join(" | ") || err.slice(-300)}`);
     }
   }
 }
