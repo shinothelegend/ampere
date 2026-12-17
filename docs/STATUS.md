@@ -38,7 +38,10 @@ Updated 2026-12-17. Hackathon deadline: **2026-12-29 12:00 UTC-8**.
 
 Done on Dec 17: `LLM_API_KEY` (Groq) and Upstash Redis are set in Vercel.
 
-1. Upload the demo video to YouTube. The current video was recorded before the Dec 17 changes, but the flow it shows is unchanged. Then submit on DoraHacks using `docs/SUBMISSION.md`.
+Also done on Dec 17: `docs/demo/ampere-demo.mp4` was re-recorded on the live site with a voiceover (2:47).
+
+1. Upload the demo video to YouTube, then add the link to the README and `docs/SUBMISSION.md`.
+2. Submit on DoraHacks using `docs/SUBMISSION.md`.
 
 ## Known gaps (all stated in the README)
 
