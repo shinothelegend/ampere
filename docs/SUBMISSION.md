@@ -28,7 +28,10 @@ AI agents buy inference in tiny, continuous amounts, from providers they have no
 
 1. **Stream.** The agent opens a payment channel once. Every 12 tokens it signs a new running total off-chain. The provider verifies the signature before releasing the next chunk, and later claims the last total in a single Soroban transaction.
 2. **Forward.** A provider lists a million-token lot at a fixed price and locks 110% of the price as stake. A buyer's payment goes into a channel that releases only against tokens the buyer signs for, so the claims that pay the provider are also the proof of delivery.
-3. **Slash.** If the delivery date passes short, anyone can settle. The buyer is paid from the provider's stake in proportion to the shortfall and reclaims the unused deposit.
+3. **Slash.** If the delivery date and a dispute window pass short, anyone can settle. The provider loses stake in proportion to the shortfall; the buyer is paid from it, up to what the buyer paid, and reclaims the unused deposit. A buyer that refuses to sign gains nothing.
+4. **Keep.** A provider that goes offline still gets paid: anyone can submit its latest signed state and earn a 1% bounty.
+
+Agents that already speak **x402** or **MPP** can buy one-shot completions through those standards on Stellar, with stock clients.
 
 ## Why Stellar
 
@@ -36,11 +39,13 @@ Fees small enough that settling a few cents of inference makes sense, Stellar As
 
 ## What is built
 
-- Three Soroban contracts (channel, forward, bond), deployed on testnet, with 84 passing tests including integration tests against the compiled WASM
-- A provider backend that meters inference against signed channel states, plus an event indexer
-- A web app: streaming terminal, forward market, provider dashboard, explorer
+- Three Soroban contracts (channel, forward, bond) with 98 passing tests, including integration tests against the compiled WASM. They are deployed on testnet from a release that GitHub Actions built from the tagged source and attested; a local rebuild gives the same bytes
+- Griefing-resistant settlement: a dispute window after the delivery date, buyer payouts capped at what the buyer paid, and scores that need real spend and can't come from the provider itself
+- A keeper bounty in the channel contract, with a keeper loop in the backend, a scheduled GitHub Action and a standalone keeper CLI
+- A provider backend that meters inference against signed channel states with an atomic meter (Redis Lua when configured), an event indexer, an optional real LLM, and x402 (`@x402/stellar`) and MPP (`@stellar/mpp`) endpoints. 31 backend tests
+- A web app: streaming terminal with a one-click whole demo, forward market with countdowns and dispute windows, provider dashboard, and an explorer with a live verified-build panel and a slash and payout feed
 - Both endings verified on testnet from the browser: full delivery settles, short delivery is slashed
-- A verification check anyone can run (`npm run verify`, add `:live` for the live part). It confirms the network is testnet and that the deployed WASM is byte-identical to the repo. Then a brand-new account pays a stream and the result is read back from the chain, and the contract rejects forged, overdrawn and replayed claims
+- A verification check anyone can run (`npm run verify`, add `:live` for the live part). It confirms the network is testnet and that the deployed WASM is byte-identical to the attested release. Then a brand-new account pays a stream and the result is read back from the chain, the contract rejects forged, overdrawn and replayed claims, a stranger earns a keeper bounty, and stock x402 and MPP clients pay
 - Dark and light themes, and the app installs on a phone from the browser (web app manifest and an offline app shell)
 
 ## What is simulated
@@ -49,6 +54,8 @@ The default model is a deterministic text generator rather than an LLM, bulk del
 
 ## Contracts (Stellar testnet)
 
-- channel: `CCG7H3MLT4GHOCDJIJCCD53CQZHPY5EKBDIEMILFEAA6CS445IZXXGDQ`
-- forward: `CDWSW3HKLHWR4B5H3JKG6JTBCHVADANQK3QBWDG6XXYLSJUULSEYI7JW`
-- bond: `CAOK6V7YZHQJQKMC52UE5SBG5524USXQHU5JOZ5ANKMFOVYEFBW4CQ2U`
+Release: https://github.com/shinothelegend/ampere/releases/tag/contracts-v1.0.0
+
+- channel: `CARSKD5EY7GJQHFZ4QEBYV34MFWBGFJY6XTVSN7LVWQAB2FXEJEDSEUB`
+- forward: `CD4TLZ3LPNFBWWV4OIWPBFKCLR32FMP2D2BYQ3AWP3ECX6ACOTXWJLB6`
+- bond: `CAVODJJHBDZKBFSSZZ56GDYGLKR7P675AOHGXU7IR4O5QEKMCJULWCIC`

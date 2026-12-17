@@ -1,35 +1,59 @@
 # Ampere: status and what is left
 
-Updated 2026-12-16. Hackathon deadline: **2026-12-29 12:00 UTC-8**.
+Updated 2026-12-17. Hackathon deadline: **2026-12-29 12:00 UTC-8**.
 
 ## Done and verified
 
-- **Contracts** (`contracts/`): 84 tests pass, clippy clean, deployed on testnet (`deployments/testnet.json`). Redeployed on Dec 16 after fixing a bond exploit (a dust payment plus a bad score could take 20% of a provider's bond; payout is now capped at what the unhappy buyers paid).
-- **Backend** (`indexer/`): provider API, event indexer, demo faucet. 16 unit tests, plus `src/e2e.ts` against live testnet. Fixed on Dec 16 before publishing: one signed state could pay for multiple streams (now metered per channel in `src/meter.ts`).
-- **Web app** (`web/`): Landing, Terminal, Market, Provider, Explorer. Checked in a browser at desktop and 390px.
-- **Testnet proof** (`docs/VERIFY.md`, `npm --prefix indexer run verify [-- --live]`): on Dec 16 every check passed. The network is testnet, the on-chain WASM of all three contracts is byte-identical to the local build, and a fresh friendbot account paid a stream that was read back from the chain. The contracts rejected forged, overdrawn and replayed claims.
-- **Full judge flow run in the browser on testnet**, both endings: delivered and settled; short, slashed, deposit reclaimed.
-- **Deploy config**: `vercel.json` + `api/index.mjs`. The function bundle was run locally; it has **not** been deployed to Vercel yet.
-- **README**, **DoraHacks text** (`docs/SUBMISSION.md`), **demo video** (`docs/demo/ampere-demo.mp4`, 2:56, recorded against testnet, captions, no voiceover).
+- **Contracts** (`contracts/`): 98 tests pass (channel 34, bond 28, forward 24, integration 12), clippy clean.
+  - Hardened on Dec 17:
+    - Forwards have a dispute window of 1 minute to 24 hours after delivery.
+    - A buyer's slash payout is capped at what it paid, and the excess is burned.
+    - Scores need 0.1 USDC of spend, and a provider cannot score itself.
+    - The channel contract has a keeper bounty (`claim_for`, at most 5%).
+  - Released as `contracts-v1.0.0`:
+    - Built and attested by GitHub Actions (`gh attestation verify` passes).
+    - A local rebuild is byte-identical.
+    - Deployed to testnet from that release, with a 1% keeper bounty.
+- **Backend** (`indexer/`), 31 unit tests:
+  - provider API with an optional real LLM (`LLM_API_KEY`)
+  - atomic meter (Upstash or Vercel KV via Lua, or a file)
+  - keeper loop: claims, settles forwards, expires unsold listings
+  - x402 (`@x402/stellar`) and MPP (`@stellar/mpp`, in `indexer/mpp`) endpoints
+  - `/api/verify` and `/api/standards`
+  - event indexer and faucet
+- **Web app** (`web/`):
+  - Terminal: a one-click whole demo.
+  - Market: countdowns and dispute windows.
+  - Provider: a dispute window picker.
+  - Explorer: a verified-build panel and a slash and payout filter.
+  - Checked in a browser at desktop and 375px.
+- **Testnet proof** (`npm --prefix indexer run verify [-- --live]`), all 8 sections passed on Dec 17 against the new deployment:
+  - stream and claim
+  - forged, overdrawn and replayed claims rejected
+  - a stranger's keeper earns the bounty
+  - stock x402 and MPP clients pay
+- **Live deployment** (https://ampere-black.vercel.app): x402 and MPP were paid by the stock clients against Vercel on Dec 17. The keeper runs every 10 minutes from `.github/workflows/keeper.yml` and daily from the Vercel cron.
 
-## What is left (needs the owner's accounts)
+## What only the owner can do
 
-The code is at https://github.com/shinothelegend/ampere. `.agents/` (third-party reference images) must never be published.
-
-1. Import the repo into Vercel and set `PROVIDER_SECRET`, `FAUCET_SECRET`, `SESSION_SECRET`. Get the values locally with `stellar keys secret ampere-provider` and `stellar keys secret ampere-faucet`. Click through the README's "Try it in three minutes" on the deployed URL.
-2. Upload the demo video and submit on DoraHacks using `docs/SUBMISSION.md`.
+1. **Vercel → Settings → Environment Variables:** add `LLM_API_KEY`, for example a free Groq key. The default base URL and model are Groq's. Then redeploy.
+2. **Vercel → Storage:** add Upstash Redis or Vercel KV and connect it to the project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Then the meter and keeper are shared across serverless instances.
+3. Upload the demo video to YouTube. The current video was recorded before the Dec 17 changes, but the flow it shows is unchanged. Then submit on DoraHacks using `docs/SUBMISSION.md`.
 
 ## Known gaps (all stated in the README)
 
-- A buyer can refuse to sign and collect a slash (inherent to buyer-metered channels).
-- The provider must claim before the channel deadline; the demo claims when the client presses Settle.
-- The per-channel meter is per instance on serverless hosting; production needs a shared store.
-- Self-scoring can inflate a provider's rating.
-- Default model is a reference generator. The `LLM_API_KEY` path is untested against a live model.
-- Not byte-compatible with `@stellar/mpp`.
+- Without a KV store, the meter and keeper claims are per serverless instance.
+- A provider can still praise itself through a second funded account.
+- MPP buyers pay their own network fee: stellar-sdk 15 can't sponsor fees on current testnet.
+- No Stellar Registry entry: CLI 30 has no `registry` command. The build is verified through the GitHub attestation instead.
 
 ## Notes
 
-- Testnet is reset by the network from time to time. If the contracts vanish: `bash scripts/deploy-testnet.sh`, fund `ampere-faucet` with the demo USDC again, rebuild, redeploy.
-- Identities `ampere-deployer`, `ampere-issuer`, `ampere-provider`, `ampere-agent`, `ampere-faucet` live in the Stellar CLI keystore on this machine only.
-- Windows quirk: always `stellar contract build` before `cargo test --workspace` (integration tests import the built WASM).
+- **If testnet is reset:**
+  1. Run `bash scripts/deploy-testnet.sh`. It downloads the release and checks `SHA256SUMS`.
+  2. Fund `ampere-faucet` with the demo USDC again.
+  3. Push to redeploy Vercel.
+- **Identities:** `ampere-deployer`, `ampere-issuer`, `ampere-provider`, `ampere-agent` and `ampere-faucet` live in the Stellar CLI keystore on this machine only.
+- **Windows build quirks:**
+  - Always run `stellar contract build` before `cargo test --workspace`, because the integration tests import the built WASM.
+  - Without the MSVC tools, use `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu`.
