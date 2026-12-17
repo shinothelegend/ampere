@@ -5,10 +5,25 @@
   "buildCommand": "npm --prefix indexer run build && npm --prefix web run build",
   "outputDirectory": "web/dist",
   "functions": {
-    "api/index.mjs": { "includeFiles": "indexer/{dist,data}/**", "maxDuration": 60 }
+    "api/index.mjs": {
+      "includeFiles": "indexer/{dist,data}/**",
+      "maxDuration": 60
+    }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/api/(.*)",
+      "destination": "/api"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/keeper/run",
+      "schedule": "0 9 * * *"
+    }
   ]
 }

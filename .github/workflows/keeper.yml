@@ -1,0 +1,27 @@
+# Runs the provider's keeper on the live deployment every 10 minutes, so
+# channels are claimed before their deadline and due forwards are settled even
+# when nobody has the app open. The endpoint only does what the contracts
+# allow, so it needs no secret here.
+name: Keeper
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keeper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run one keeper pass
+        run: |
+          curl -fsS --max-time 90 -X POST https://ampere-black.vercel.app/api/keeper/run -o out.json
+          jq -r '.actions[] | select(.kind != "forget") | "\(.kind) #\(.id): \(.detail) \(.tx // "")"' out.json
+          jq -r '"\(.actions | length) action(s), ran=\(.ran)"' out.json
