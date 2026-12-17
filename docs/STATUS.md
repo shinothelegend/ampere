@@ -32,17 +32,17 @@ Updated 2026-12-17. Hackathon deadline: **2026-12-29 12:00 UTC-8**.
   - forged, overdrawn and replayed claims rejected
   - a stranger's keeper earns the bounty
   - stock x402 and MPP clients pay
-- **Live deployment** (https://ampere-black.vercel.app): x402 and MPP were paid by the stock clients against Vercel on Dec 17. The keeper runs every 10 minutes from `.github/workflows/keeper.yml` and daily from the Vercel cron.
+- **Live deployment** (https://ampere-black.vercel.app): serves `openai/gpt-oss-120b` on Groq, with the meter and keeper on Upstash Redis. On Dec 17 the full `verify:live` run against Vercel passed all 45 checks, including the keeper bounty and the stock x402 and MPP clients. The keeper runs every 10 minutes from `.github/workflows/keeper.yml` and daily from the Vercel cron.
 
 ## What only the owner can do
 
-1. **Vercel → Settings → Environment Variables:** add `LLM_API_KEY`, for example a free Groq key. The default base URL and model are Groq's. Then redeploy.
-2. **Vercel → Storage:** add Upstash Redis or Vercel KV and connect it to the project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Then the meter and keeper are shared across serverless instances.
-3. Upload the demo video to YouTube. The current video was recorded before the Dec 17 changes, but the flow it shows is unchanged. Then submit on DoraHacks using `docs/SUBMISSION.md`.
+Done on Dec 17: `LLM_API_KEY` (Groq) and Upstash Redis are set in Vercel.
+
+1. Upload the demo video to YouTube. The current video was recorded before the Dec 17 changes, but the flow it shows is unchanged. Then submit on DoraHacks using `docs/SUBMISSION.md`.
 
 ## Known gaps (all stated in the README)
 
-- Without a KV store, the meter and keeper claims are per serverless instance.
+- A self-hosted copy without a KV store keeps the meter and keeper claims per serverless instance.
 - A provider can still praise itself through a second funded account.
 - MPP buyers pay their own network fee: stellar-sdk 15 can't sponsor fees on current testnet.
 - No Stellar Registry entry: CLI 30 has no `registry` command. The build is verified through the GitHub attestation instead.

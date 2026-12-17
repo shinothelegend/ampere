@@ -42,7 +42,7 @@ Fees small enough that settling a few cents of inference makes sense, Stellar As
 - Three Soroban contracts (channel, forward, bond) with 98 passing tests, including integration tests against the compiled WASM. They are deployed on testnet from a release that GitHub Actions built from the tagged source and attested; a local rebuild gives the same bytes
 - Griefing-resistant settlement: a dispute window after the delivery date, buyer payouts capped at what the buyer paid, and scores that need real spend and can't come from the provider itself
 - A keeper bounty in the channel contract, with a keeper loop in the backend, a scheduled GitHub Action and a standalone keeper CLI
-- A provider backend that meters inference against signed channel states with an atomic meter (Redis Lua when configured), an event indexer, an optional real LLM, and x402 (`@x402/stellar`) and MPP (`@stellar/mpp`) endpoints. 32 backend tests
+- A provider backend that meters inference against signed channel states with an atomic meter (Redis Lua when configured), an event indexer, a real LLM on the live site (`openai/gpt-oss-120b` on Groq, any OpenAI-compatible endpoint works), and x402 (`@x402/stellar`) and MPP (`@stellar/mpp`) endpoints. 32 backend tests
 - A web app: streaming terminal with a one-click whole demo, forward market with countdowns and dispute windows, provider dashboard, and an explorer with a live verified-build panel and a slash and payout feed
 - Both endings verified on testnet from the browser: full delivery settles, short delivery is slashed
 - A verification check anyone can run (`npm run verify`, add `:live` for the live part). It confirms the network is testnet and that the deployed WASM is byte-identical to the attested release. Then a brand-new account pays a stream and the result is read back from the chain, the contract rejects forged, overdrawn and replayed claims, a stranger earns a keeper bounty, and stock x402 and MPP clients pay
@@ -50,7 +50,7 @@ Fees small enough that settling a few cents of inference makes sense, Stellar As
 
 ## What is simulated
 
-The default model is a deterministic text generator rather than an LLM, bulk delivery of million-token lots signs real payments without generating text, and the USDC is a demo asset. The README lists the remaining limits, including the ones we have not solved.
+The live site streams a real LLM; a self-hosted copy without an `LLM_API_KEY` falls back to a deterministic text generator. Bulk delivery of million-token lots signs real payments without generating text, and the USDC is a demo asset. The README lists the remaining limits, including the ones we have not solved.
 
 ## Contracts (Stellar testnet)
 

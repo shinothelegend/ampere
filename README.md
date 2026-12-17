@@ -175,6 +175,8 @@ npm start             # in a second terminal, for the live part
 npm run verify:live   # pays a real stream as a brand-new account
 ```
 
+To run the live part against the deployed site instead of your own backend, set `API=https://ampere-black.vercel.app/api` before `npm run verify:live`. On 2026-12-17 that run passed all 45 checks, keeper bounty included.
+
 The read-only check confirms that:
 
 - **It's testnet:** RPC and Horizon both answer with the testnet passphrase.
@@ -310,7 +312,7 @@ The browser flow was also run end to end on testnet, with both endings, and the 
 
 | Real | Simulated |
 |---|---|
-| Every transaction, balance, stake lock, claim, refund and slash, on testnet | **The model.** Unless `LLM_API_KEY` is set, text comes from a deterministic reference generator, not an LLM |
+| Every transaction, balance, stake lock, claim, refund and slash, on testnet | **The model, when you run it yourself without `LLM_API_KEY`.** Text then comes from a deterministic reference generator. The live site serves a real LLM, `openai/gpt-oss-120b` on Groq |
 | Every per-chunk ed25519 signature, made in the browser and verified by the provider | **Bulk delivery.** "Draw 40%" and "Draw everything left" sign real payments for token counts with no text generated behind them |
 | Settlement and slash math, in the contracts | **The USDC**, which is a demo asset |
 | Events and state shown in the app, read from Stellar RPC and the contracts | **The provider's identity.** There is one demo provider run by the backend; the contracts themselves are permissionless |
@@ -318,7 +320,7 @@ The browser flow was also run end to end on testnet, with both endings, and the 
 ## Honest limits
 
 - **Delivery is acknowledged by the buyer's signatures.** A buyer can still refuse to sign and make a provider look short, but it no longer gains by it: its payout is capped at what it paid, and the dispute window gives the provider time to land what it holds. A provider can still lose stake to a buyer that takes tokens and never signs. So a provider should stop serving the moment a signature is missing, and the backend does.
-- **Without a shared store, the meter is per instance.** With Upstash or Vercel KV configured, every instance shares one atomic meter. Without one, each serverless instance keeps its own, as on the live demo until a store is added. Then an old signature could be replayed against a fresh instance until the channel is claimed, and the keeper only claims channels its own instance served. Settling forwards does not depend on it.
+- **Without a shared store, the meter is per instance.** With Upstash or Vercel KV configured, every instance shares one atomic meter. The live site has one (Upstash Redis). Without one, each serverless instance keeps its own. Then an old signature could be replayed against a fresh instance until the channel is claimed, and the keeper only claims channels its own instance served. Settling forwards does not depend on it.
 - **Scores can still be gamed upward with a second account.** A provider cannot score its own channels, and a score needs 0.1 USDC of real spend. But a provider that funds another account can pay itself and praise itself. The demo's own streams spend less than 0.1 USDC, so they cannot be scored.
 - **The MPP endpoint's buyer pays its own network fee.** `@stellar/mpp` 0.7 needs stellar-sdk 15, which cannot read current testnet ledger headers when it sponsors fees. So MPP runs unsponsored, in a separate package (`indexer/mpp`). x402 payments are fee-sponsored.
 - **No Stellar Registry entry.** Stellar CLI 30 has no `registry` command. The verified build comes from the GitHub release attestation instead, and the app checks it against the chain.
