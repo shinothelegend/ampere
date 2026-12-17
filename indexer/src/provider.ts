@@ -134,9 +134,12 @@ async function priceFor(channelId: bigint): Promise<{ price: bigint; forwardId: 
 
 const completions = new Map<string, { words: string[]; exp: number }>();
 
+/** Groq retired llama-3.3-70b-versatile on 2026-08-16; this is its named successor. */
+const DEFAULT_MODEL = "openai/gpt-oss-120b";
+
 export function modelInfo() {
   return process.env.LLM_API_KEY
-    ? { kind: "llm" as const, label: process.env.LLM_MODEL ?? "llama-3.3-70b-versatile", base: process.env.LLM_BASE_URL ?? "https://api.groq.com/openai/v1" }
+    ? { kind: "llm" as const, label: process.env.LLM_MODEL ?? DEFAULT_MODEL, base: process.env.LLM_BASE_URL ?? "https://api.groq.com/openai/v1" }
     : { kind: "reference" as const, label: "reference-generator (deterministic, not an LLM)", base: null };
 }
 
@@ -173,16 +176,20 @@ async function completionFor(id: string, prompt: string): Promise<string[]> {
       headers: { "content-type": "application/json", authorization: `Bearer ${process.env.LLM_API_KEY}` },
       body: JSON.stringify({
         model: model.label,
-        max_tokens: 400,
         temperature: 0.4,
         messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: prompt }],
+        // gpt-oss models reason before answering, and those tokens count against the limit.
+        ...(model.label.includes("gpt-oss") ? { reasoning_effort: "low", max_tokens: 1200 } : { max_tokens: 400 }),
       }),
       signal: AbortSignal.timeout(25_000),
     });
   } catch {
     throw new ApiError("the model did not answer in time, try again", 409);
   }
-  if (!res.ok) throw new ApiError(`the model returned HTTP ${res.status}`, 409);
+  if (!res.ok) {
+    const why = await res.json().then((e: { error?: { message?: string } }) => e.error?.message ?? "", () => "");
+    throw new ApiError(`the model returned HTTP ${res.status}${why ? `: ${why.slice(0, 160)}` : ""}`, 409);
+  }
   const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   const words = (j.choices?.[0]?.message?.content ?? "").trim().split(" ").filter((w) => w !== "");
   if (words.length === 0) throw new ApiError("the model returned an empty reply", 409);

@@ -272,7 +272,7 @@ All of these come from the environment:
 
 | Variable | What it does |
 |---|---|
-| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | Serve a real model instead of the reference generator, from any OpenAI-compatible endpoint. The default base URL is Groq's, which has a free tier. Streams, metering and settlement work the same either way |
+| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | Serve a real model instead of the reference generator, from any OpenAI-compatible endpoint. The defaults are Groq's base URL, which has a free tier, and `openai/gpt-oss-120b`. Streams, metering and settlement work the same either way |
 | `KV_REST_API_URL` and `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` | Share the meter and the keeper's signed states across serverless instances. Adding Upstash Redis or Vercel KV in a Vercel project's **Storage** tab sets these |
 | `MPP_SECRET_KEY` | The MPP server's challenge key. Derived from `SESSION_SECRET` if unset |
 | `KEEPER_SECRET`, `MIN_BOUNTY_STROOPS` | For `npm --prefix indexer run keeper`: the key that submits claims and earns bounties, and the smallest bounty worth a transaction |
