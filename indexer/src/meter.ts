@@ -60,7 +60,11 @@ export interface MeterStore {
   /** Channels with a signed state the keeper may still need to claim. */
   pending(): Promise<string[]>;
   state(channelId: string): Promise<StoredState | null>;
-  forget(channelId: string): Promise<void>;
+  /**
+   * Stop tracking a channel's state, but only if the stored state still pays at
+   * most `spent`: a newer state that arrived meanwhile stays pending.
+   */
+  forget(channelId: string, spent: string): Promise<void>;
 }
 
 // ---- local: memory plus an optional file ----
@@ -108,8 +112,9 @@ export class LocalMeter implements MeterStore {
     return this.states.get(channelId) ?? null;
   }
 
-  async forget(channelId: string): Promise<void> {
-    if (this.states.delete(channelId)) this.save();
+  async forget(channelId: string, spent: string): Promise<void> {
+    const cur = this.states.get(channelId);
+    if (cur && BigInt(cur.spent) <= BigInt(spent) && this.states.delete(channelId)) this.save();
   }
 
   private save() {
@@ -148,6 +153,16 @@ if (not prev) or tonumber(cjson.decode(prev).spent) < signed then
   redis.call('SADD', KEYS[3], ARGV[6])
 end
 return {'ok', string.format('%.0f', current)}
+`;
+
+/** KEYS: state, pending set. ARGV: spent, channel id. */
+const FORGET_LUA = `
+local cur = redis.call('GET', KEYS[1])
+if (not cur) or tonumber(cjson.decode(cur).spent) <= tonumber(ARGV[1]) then
+  redis.call('SREM', KEYS[2], ARGV[2])
+  return 1
+end
+return 0
 `;
 
 export class RedisMeter implements MeterStore {
@@ -197,8 +212,8 @@ export class RedisMeter implements MeterStore {
     return v ? (JSON.parse(v) as StoredState) : null;
   }
 
-  async forget(channelId: string): Promise<void> {
-    await this.cmd("SREM", this.k("pending"), channelId);
+  async forget(channelId: string, spent: string): Promise<void> {
+    await this.cmd("EVAL", FORGET_LUA, 2, this.k("state", channelId), this.k("pending"), spent, channelId);
   }
 }
 

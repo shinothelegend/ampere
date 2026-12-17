@@ -66,8 +66,18 @@ function suite(name: string, make: (scope: string) => MeterStore) {
       await charge(m, "4", 0n, null, 216n);
       assert.deepEqual((await m.pending()).sort(), ["3", "4"]);
       assert.equal((await m.state("3"))?.spent, "216");
-      await m.forget("3");
+      await m.forget("3", "216");
       assert.deepEqual(await m.pending(), ["4"]);
+    });
+
+    test("a keeper never forgets a state newer than the one it checked", async () => {
+      const m = make("J");
+      await charge(m, "5", 0n, null, 216n);
+      await charge(m, "5", 216n, 216n, 432n); // the keeper reads this state (216)...
+      await charge(m, "5", 432n, 432n, 648n); // ...the stream signs a newer one meanwhile...
+      await m.forget("5", "216"); // ...so its forget is ignored
+      assert.deepEqual(await m.pending(), ["5"]);
+      assert.equal((await m.state("5"))?.spent, "432");
     });
 
     test("of many chunks racing on one total, exactly one is served", async () => {
@@ -161,6 +171,10 @@ function fakeUpstash(token: string) {
     if (lauxlib.luaL_loadstring(L, ls(script)) !== lua.LUA_OK || lua.lua_pcall(L, 0, 1, 0) !== lua.LUA_OK) {
       throw new Error(`lua: ${lua.lua_tojsstring(L, -1)}`);
     }
+    // Like Redis: a Lua number becomes an integer reply, a string a bulk string, a table an array.
+    if (lua.lua_type(L, -1) === lua.LUA_TNUMBER) return Number(lua.lua_tointeger(L, -1));
+    if (lua.lua_type(L, -1) === lua.LUA_TSTRING) return lua.lua_tojsstring(L, -1);
+    if (lua.lua_type(L, -1) !== lua.LUA_TTABLE) return null;
     const out: string[] = [];
     for (let i = 1; lua.lua_rawgeti(L, -1, i) !== lua.LUA_TNIL; i++) { out.push(lua.lua_tojsstring(L, -1)); lua.lua_pop(L, 1); }
     return out;

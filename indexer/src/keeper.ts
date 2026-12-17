@@ -85,14 +85,14 @@ async function pass(force: boolean): Promise<KeeperAction[]> {
     try {
       ch = await read<RawChannel>(CHANNEL, "get_channel", [sU64(BigInt(id))]);
     } catch {
-      await meter.forget(id);
+      await meter.forget(id, st.spent);
       actions.push({ kind: "forget", id, detail: "channel not found" });
       continue;
     }
     const spent = BigInt(st.spent);
     const closed = ch.status[0] !== "Open" || now > Number(ch.deadline);
     if (closed || spent <= ch.paid) {
-      await meter.forget(id);
+      await meter.forget(id, st.spent);
       actions.push({ kind: "forget", id, detail: closed ? "channel closed or past its deadline" : "already claimed" });
       continue;
     }
